@@ -88,18 +88,6 @@ def contribution_chart(tbl):
 for k, v in zip(KEYS, DEFAULTS):
     st.session_state.setdefault(k, v)
 
-EXAMPLES = B.get("examples", [])
-
-
-def load_example():
-    choice = st.session_state["example_choice"]
-    if choice == 0:
-        return
-    ex = EXAMPLES[choice - 1]
-    for k, v in zip(KEYS, ex):
-        st.session_state[k] = float(v) if k in ("bp", "chol", "hr", "op") else int(v)
-
-
 def pick(label, options, key):
     values = [v for _, v in options]
     names = {v: n for n, v in options}
@@ -110,31 +98,27 @@ def pick(label, options, key):
 
 # ---------- page ----------
 st.title("ET-KAN: heart disease risk prediction")
-st.markdown("Hybrid of **Extra Trees** and a **Kolmogorov–Arnold Network**, trained on the 952 training "
-            "patients of the 1,190-patient Statlog + Cleveland + Hungary dataset with the base paper's "
-            "preprocessing. Enter a patient's data and press **Predict**.")
-
-if EXAMPLES:
-    st.selectbox("Load an example patient from the test set", list(range(len(EXAMPLES) + 1)),
-                 format_func=lambda i: "— choose —" if i == 0 else f"Example patient {i}",
-                 key="example_choice", on_change=load_example)
+st.markdown("Hybrid of **Extra Trees** and a **Kolmogorov–Arnold Network**. "
+            "Enter a patient's data and press **Predict** to estimate their heart disease risk.")
 
 c1, c2 = st.columns(2)
 with c1:
-    age = st.slider("Age (years)", 28, 77, key="age", step=1)
+    age = st.number_input("Age (years)", 1, 120, key="age", step=1)
     sex = pick("Sex", SEX, "sex")
     cp = pick("Chest pain type", CHEST_PAIN, "cp")
-    bp = st.number_input("Resting blood pressure (mm Hg)", 0.0, 220.0, key="bp")
-    chol = st.number_input("Serum cholesterol (mg/dl); 0 = not measured, as in the dataset", 0.0, 650.0, key="chol")
+    bp = st.number_input("Resting blood pressure (mm Hg)", 0.0, 300.0, key="bp")
+    chol = st.number_input("Serum cholesterol (mg/dl); enter 0 if not measured", 0.0, 1000.0, key="chol")
     fbs = pick("Fasting blood sugar > 120 mg/dl", YES_NO, "fbs")
 with c2:
     ecg = pick("Resting ECG", REST_ECG, "ecg")
-    hr = st.number_input("Maximum heart rate achieved", 60.0, 210.0, key="hr")
+    hr = st.number_input("Maximum heart rate achieved (bpm)", 30.0, 250.0, key="hr")
     ang = pick("Exercise-induced angina", YES_NO, "ang")
-    op = st.number_input("Oldpeak (ST depression)", -3.0, 7.0, step=0.1, key="op")
+    op = st.number_input("Oldpeak (ST depression, mm)", -5.0, 10.0, step=0.1, key="op")
     sl = pick("ST slope (peak exercise)", ST_SLOPE, "sl")
 
 if st.button("Predict", type="primary"):
+    if not (28 <= age <= 77):
+        st.warning("This age is outside the range the model was trained on (28–77), so the estimate is less reliable.")
     p, p_et, p_kan, tbl = predict(age, sex, cp, bp, chol, fbs, ecg, hr, ang, op, sl)
     positive = p >= CFG["tau"]
 
