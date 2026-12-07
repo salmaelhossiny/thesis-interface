@@ -105,7 +105,7 @@ st.markdown("Hybrid of **Extra Trees** and a **Kolmogorov–Arnold Network**. "
 
 c1, c2 = st.columns(2)
 with c1:
-    age = st.number_input("Age (years)", 1, 120, key="age", step=1)
+    age = st.number_input("Age (years)", 1, None, key="age", step=1)
     sex = pick("Sex", SEX, "sex")
     cp = pick("Chest pain type", CHEST_PAIN, "cp")
     bp = st.number_input("Resting blood pressure (mm Hg)", 0.0, 300.0, key="bp")
