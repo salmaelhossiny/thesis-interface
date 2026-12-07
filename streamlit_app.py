@@ -120,7 +120,12 @@ with c2:
 
 if st.button("Predict", type="primary"):
     model_age = min(max(age, AGE_MIN), AGE_MAX)
+<<<<<<< HEAD
    
+=======
+    if model_age != age:
+    
+>>>>>>> ef0b58480ccf8ccde855638ee0170ec4b5a91696
     p, p_et, p_kan, tbl = predict(model_age, sex, cp, bp, chol, fbs, ecg, hr, ang, op, sl)
     positive = p >= CFG["tau"]
 
