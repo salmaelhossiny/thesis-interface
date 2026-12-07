@@ -120,9 +120,7 @@ with c2:
 
 if st.button("Predict", type="primary"):
     model_age = min(max(age, AGE_MIN), AGE_MAX)
-    if model_age != age:
-        st.warning(f"The model was trained on patients aged {AGE_MIN}–{AGE_MAX}. An age of {age} is outside that range, "
-                   f"so it was treated as {model_age} for this prediction; the estimate is less reliable.")
+   
     p, p_et, p_kan, tbl = predict(model_age, sex, cp, bp, chol, fbs, ecg, hr, ang, op, sl)
     positive = p >= CFG["tau"]
 
