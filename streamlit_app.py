@@ -120,12 +120,6 @@ with c2:
 
 if st.button("Predict", type="primary"):
     model_age = min(max(age, AGE_MIN), AGE_MAX)
-<<<<<<< HEAD
-   
-=======
-    if model_age != age:
-    
->>>>>>> ef0b58480ccf8ccde855638ee0170ec4b5a91696
     p, p_et, p_kan, tbl = predict(model_age, sex, cp, bp, chol, fbs, ecg, hr, ang, op, sl)
     positive = p >= CFG["tau"]
 
@@ -134,6 +128,9 @@ if st.button("Predict", type="primary"):
     with r1:
         st.metric("Heart disease risk", f"{p:.1%}")
         st.progress(min(max(p, 0.0), 1.0))
+        if model_age != age:
+            st.warning(f"The model was trained on patients aged {AGE_MIN}–{AGE_MAX}. An age of {age} is outside "
+                       f"that range, so it was treated as {model_age} for this prediction; the estimate is less reliable.")
     with r2:
         if positive:
             st.error("### Heart disease predicted")
