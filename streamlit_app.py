@@ -46,8 +46,6 @@ SEX = [("Female", 0), ("Male", 1)]
 
 AGE_MIN, AGE_MAX = 28, 77   # age range of the training patients
 
-KEYS = ["age", "sex", "cp", "bp", "chol", "fbs", "ecg", "hr", "ang", "op", "sl"]
-DEFAULTS = [54, 1, 4, 130.0, 240.0, 0, 0, 140.0, 0, 1.0, 2]
 
 
 def predict(age, sex, chest_pain, resting_bp, cholesterol, fbs, rest_ecg, max_hr, ex_angina, oldpeak, st_slope):
@@ -86,39 +84,50 @@ def contribution_chart(tbl):
     return fig
 
 
-# ---------- default / example values ----------
-for k, v in zip(KEYS, DEFAULTS):
-    st.session_state.setdefault(k, v)
-
+# ---------- input helpers: every field starts empty and is required ----------
 def pick(label, options, key):
     values = [v for _, v in options]
     names = {v: n for n, v in options}
-    if st.session_state[key] not in values:
-        st.session_state[key] = values[0]
-    return st.selectbox(label, values, format_func=lambda v: names[v], key=key)
+    return st.selectbox(f"{label} *", values, index=None, placeholder="Select...",
+                        format_func=lambda v: names[v], key=key)
+
+
+def num(label, key, min_value=None, max_value=None, step=1.0, fmt=None):
+    return st.number_input(f"{label} *", min_value=min_value, max_value=max_value, value=None,
+                           step=step, format=fmt, placeholder="Enter a value", key=key)
 
 
 # ---------- page ----------
 st.title("ET-KAN: heart disease risk prediction")
 st.markdown("Hybrid of **Extra Trees** and a **Kolmogorov–Arnold Network**. "
             "Enter a patient's data and press **Predict** to estimate their heart disease risk.")
+st.caption("Fields marked * are required.")
 
 c1, c2 = st.columns(2)
 with c1:
-    age = st.number_input("Age (years)", 1, None, key="age", step=1)
+    age = num("Age (years)", "age", min_value=0, step=1, fmt="%d")
     sex = pick("Sex", SEX, "sex")
     cp = pick("Chest pain type", CHEST_PAIN, "cp")
-    bp = st.number_input("Resting blood pressure (mm Hg)", 0.0, 300.0, key="bp")
-    chol = st.number_input("Serum cholesterol (mg/dl); enter 0 if not measured", 0.0, 1000.0, key="chol")
+    bp = num("Resting blood pressure (mm Hg)", "bp", 0.0, 300.0)
+    chol = num("Serum cholesterol (mg/dl); enter 0 if not measured", "chol", 0.0, 1000.0)
     fbs = pick("Fasting blood sugar > 120 mg/dl", YES_NO, "fbs")
 with c2:
     ecg = pick("Resting ECG", REST_ECG, "ecg")
-    hr = st.number_input("Maximum heart rate achieved (bpm)", 30.0, 250.0, key="hr")
+    hr = num("Maximum heart rate achieved (bpm)", "hr", 30.0, 250.0)
     ang = pick("Exercise-induced angina", YES_NO, "ang")
-    op = st.number_input("Oldpeak (ST depression, mm)", -5.0, 10.0, step=0.1, key="op")
+    op = num("Oldpeak (ST depression, mm)", "op", -5.0, 10.0, step=0.1)
     sl = pick("ST slope (peak exercise)", ST_SLOPE, "sl")
 
+FIELDS = {"Age": age, "Sex": sex, "Chest pain type": cp, "Resting blood pressure": bp,
+          "Serum cholesterol": chol, "Fasting blood sugar": fbs, "Resting ECG": ecg,
+          "Maximum heart rate": hr, "Exercise-induced angina": ang, "Oldpeak": op, "ST slope": sl}
+
 if st.button("Predict", type="primary"):
+    missing = [name for name, v in FIELDS.items() if v is None]
+    if missing:
+        st.error("Please fill in all required fields (*). Missing: " + ", ".join(missing))
+        st.stop()
+    age = int(age)
     model_age = min(max(age, AGE_MIN), AGE_MAX)
     p, p_et, p_kan, tbl = predict(model_age, sex, cp, bp, chol, fbs, ecg, hr, ang, op, sl)
     positive = p >= CFG["tau"]
