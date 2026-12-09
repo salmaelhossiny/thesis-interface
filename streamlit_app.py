@@ -88,8 +88,8 @@ def contribution_chart(tbl):
 def pick(label, options, key):
     values = [v for _, v in options]
     names = {v: n for n, v in options}
-    return st.selectbox(f"{label} *", values, index=None, placeholder="Select...",
-                        format_func=lambda v: names[v], key=key)
+    return st.radio(f"{label} *", values, index=None, horizontal=True,
+                    format_func=lambda v: names[v], key=key)
 
 
 def num(label, key, min_value=None, max_value=None, step=1.0, fmt=None):
