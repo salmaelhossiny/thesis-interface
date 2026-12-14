@@ -337,7 +337,7 @@ def build_demo():
                 cp = gr.Dropdown(CHEST_PAIN, value=None, label="Chest pain type *", info="Required")
                 bp = gr.Number(value=130.0, minimum=0, maximum=300, label="Resting blood pressure (mm Hg)")
                 chol = gr.Number(value=240.0, minimum=0, maximum=1000,
-                                 label="Serum cholesterol (mg/dl); enter 0 if not measured")
+                                 label="Serum cholesterol (mg/dl), below 200 is normal; enter 0 if not measured")
                 fbs = gr.Dropdown(YES_NO, value=None, label="Fasting blood sugar > 120 mg/dl *", info="Required")
             with gr.Column():
                 ecg = gr.Dropdown(REST_ECG, value=None, label="Resting ECG *", info="Required")
