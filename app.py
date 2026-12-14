@@ -65,7 +65,7 @@ def reliability_checks(entered_age, model_age, values, z):
     if model_age != entered_age:
         years = AGE_MIN - entered_age if entered_age < AGE_MIN else entered_age - AGE_MAX
         out.append((f"The model was trained on patients aged {AGE_MIN}–{AGE_MAX}. An age of {entered_age:g} is outside "
-                    f"that range, so it was treated as {model_age:g} for this prediction; the estimate is less reliable.",
+                    f"that range, so the estimate is less reliable.",
                     max(0.3, 1 - 0.02 * years),
                     f"The age ({entered_age:g}) is {years:g} years outside the ages the model learned from "
                     f"({AGE_MIN}–{AGE_MAX}). The model has never seen such patients and used an age of {model_age:g} "
