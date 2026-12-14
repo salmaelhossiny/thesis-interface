@@ -280,7 +280,7 @@ with c1:
     fbs = pick("Fasting blood sugar > 120 mg/dl :red[*]", YES_NO, "fbs")
 with c2:
     ecg = pick("Resting ECG :red[*]", REST_ECG, "ecg")
-    hr = st.number_input("Maximum heart rate achieved (bpm)", 30.0, 250.0, key="hr")
+    hr = st.number_input("Maximum heart rate achieved (bpm), normal from 60 to 202", 30.0, 250.0, key="hr")
     ang = pick("Exercise-induced angina :red[*]", YES_NO, "ang")
     op = st.number_input("Oldpeak (ST depression, mm)", -5.0, 10.0, step=0.1, key="op")
     sl = pick("ST slope (peak exercise) :red[*]", ST_SLOPE, "sl")
