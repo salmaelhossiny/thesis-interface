@@ -126,7 +126,7 @@ def result_html(p, p_et, p_kan, positive, age, model_age, extra_warnings=()):
 
 
 def predict(age, sex, chest_pain, resting_bp, cholesterol, fbs, rest_ecg, max_hr, ex_angina, oldpeak, st_slope):
-    age = float(age if age is not None else 54)
+    age = max(1.0, float(age if age is not None else 54))
     model_age = float(min(max(age, AGE_MIN), AGE_MAX))
     row = pd.DataFrame([{
         "age": model_age, "sex": int(sex), "chest pain type": int(chest_pain), "resting bp s": float(resting_bp),
@@ -193,7 +193,7 @@ def build_demo():
                     "Enter a patient's data and press **Predict** to estimate their heart disease risk.")
         with gr.Row():
             with gr.Column():
-                age = gr.Number(value=54, minimum=1, maximum=120, step=1, precision=0, label="Age (years)")
+                age = gr.Number(value=54, minimum=1, maximum=None, step=1, precision=0, label="Age (years)")
                 sex = gr.Dropdown(SEX, value=1, label="Sex")
                 cp = gr.Dropdown(CHEST_PAIN, value=4, label="Chest pain type")
                 bp = gr.Number(value=130.0, minimum=0, maximum=300, label="Resting blood pressure (mm Hg)")
