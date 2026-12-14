@@ -243,8 +243,11 @@ def result_html(p, p_et, p_kan, positive, checks):
 
 
 def predict(age, sex, chest_pain, resting_bp, cholesterol, fbs, rest_ecg, max_hr, ex_angina, oldpeak, st_slope):
-    if any(v is None for v in (sex, chest_pain, fbs, rest_ecg, ex_angina, st_slope)):
-        raise gr.Error("Please fill in all required fields (marked *).")
+    required = {"Sex": sex, "Chest pain type": chest_pain, "Fasting blood sugar": fbs, "Resting ECG": rest_ecg,
+                "Exercise-induced angina": ex_angina, "ST slope": st_slope}
+    missing = [name for name, v in required.items() if v is None or v == ""]
+    if missing:
+        raise gr.Error("Please fill in all required fields (marked *). Missing: " + ", ".join(missing) + ".")
     age = min(150.0, max(1.0, float(age if age is not None else 54)))
     model_age = float(min(max(age, AGE_MIN), AGE_MAX))
     row = pd.DataFrame([{
@@ -316,18 +319,18 @@ def build_demo():
         with gr.Row():
             with gr.Column():
                 age = gr.Number(value=54, minimum=1, maximum=150, step=1, precision=0, label="Age (years)")
-                sex = gr.Dropdown(SEX, value=1, label="Sex *")
-                cp = gr.Dropdown(CHEST_PAIN, value=4, label="Chest pain type *")
+                sex = gr.Dropdown(SEX, value=None, label="Sex *", info="Required")
+                cp = gr.Dropdown(CHEST_PAIN, value=None, label="Chest pain type *", info="Required")
                 bp = gr.Number(value=130.0, minimum=0, maximum=300, label="Resting blood pressure (mm Hg)")
                 chol = gr.Number(value=240.0, minimum=0, maximum=1000,
                                  label="Serum cholesterol (mg/dl); enter 0 if not measured")
-                fbs = gr.Dropdown(YES_NO, value=0, label="Fasting blood sugar > 120 mg/dl *")
+                fbs = gr.Dropdown(YES_NO, value=None, label="Fasting blood sugar > 120 mg/dl *", info="Required")
             with gr.Column():
-                ecg = gr.Dropdown(REST_ECG, value=0, label="Resting ECG *")
+                ecg = gr.Dropdown(REST_ECG, value=None, label="Resting ECG *", info="Required")
                 hr = gr.Number(value=140.0, minimum=30, maximum=250, label="Maximum heart rate achieved (bpm)")
-                ang = gr.Dropdown(YES_NO, value=0, label="Exercise-induced angina *")
+                ang = gr.Dropdown(YES_NO, value=None, label="Exercise-induced angina *", info="Required")
                 op = gr.Number(value=1.0, minimum=-5, maximum=10, step=0.1, label="Oldpeak (ST depression, mm)")
-                sl = gr.Dropdown(ST_SLOPE, value=2, label="ST slope (peak exercise) *")
+                sl = gr.Dropdown(ST_SLOPE, value=None, label="ST slope (peak exercise) *", info="Required")
         gr.Markdown("<span style='color:#ff4b4b'>*</span> Required field")
         btn = gr.Button("Predict", variant="primary", size="md", elem_id="ek-predict")
 

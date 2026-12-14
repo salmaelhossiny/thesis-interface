@@ -47,7 +47,9 @@ SEX = [("Female", 0), ("Male", 1)]
 AGE_MIN, AGE_MAX = 28, 77   # age range of the training patients
 
 KEYS = ["age", "sex", "cp", "bp", "chol", "fbs", "ecg", "hr", "ang", "op", "sl"]
-DEFAULTS = [54, 1, 4, 130.0, 240.0, 0, 0, 140.0, 0, 1.0, 2]
+DEFAULTS = [54, None, None, 130.0, 240.0, None, None, 140.0, None, 1.0, None]   # None = option not chosen yet
+REQUIRED = {"sex": "Sex", "cp": "Chest pain type", "fbs": "Fasting blood sugar", "ecg": "Resting ECG",
+            "ang": "Exercise-induced angina", "sl": "ST slope"}
 
 
 def predict(age, sex, chest_pain, resting_bp, cholesterol, fbs, rest_ecg, max_hr, ex_angina, oldpeak, st_slope):
@@ -246,11 +248,13 @@ for k, v in zip(KEYS, DEFAULTS):
     st.session_state.setdefault(k, v)
 
 def pick(label, options, key):
+    """Drop-down menu that starts empty (nothing chosen) until the user picks an option."""
     values = [v for _, v in options]
     names = {v: n for n, v in options}
-    if st.session_state[key] not in values:
-        st.session_state[key] = values[0]
-    return st.selectbox(label, values, format_func=lambda v: names[v], key=key)
+    if st.session_state.get(key) not in values:
+        st.session_state[key] = None
+    return st.selectbox(label, values, index=None, format_func=lambda v: names[v], key=key,
+                        placeholder="Choose an option")
 
 
 # ---------- page ----------
@@ -274,7 +278,11 @@ with c2:
     sl = pick("ST slope (peak exercise) :red[*]", ST_SLOPE, "sl")
 st.caption(":red[*] Required field")
 
-if st.button("Predict", type="primary"):
+predict_clicked = st.button("Predict", type="primary")
+missing = [name for key, name in REQUIRED.items() if st.session_state.get(key) is None]
+if predict_clicked and missing:
+    st.error("Please fill in all required fields (marked *). Missing: " + ", ".join(missing) + ".")
+elif predict_clicked:
     model_age = min(max(age, AGE_MIN), AGE_MAX)
     p, p_et, p_kan, tbl, values, z = predict(model_age, sex, cp, bp, chol, fbs, ecg, hr, ang, op, sl)
     positive = p >= CFG["tau"]
