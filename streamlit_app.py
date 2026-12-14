@@ -194,6 +194,15 @@ def describe(feature, v):
     return (feature, "", None)
 
 
+def main_factor(tbl, values):
+    """The attribute that raised the risk the most (KAN part), as (name, value, share of the risk-raising effect)."""
+    pos = tbl[tbl["Contribution to log-odds"] > 0]
+    if pos.empty:
+        return None
+    name, value, _ = describe(pos.iloc[0]["Feature"], values)
+    return name, value, pos.iloc[0]["Contribution to log-odds"] / pos["Contribution to log-odds"].sum()
+
+
 def details_markdown(p, positive, checks, tbl, values):
     """Markdown shown under the result: confidence score, then (if heart disease is predicted) the explanation."""
     score, level, reasons = confidence_score(p, checks)
@@ -291,7 +300,10 @@ elif predict_clicked:
     st.divider()
     # 1. the verdict first
     if positive:
-        st.error("### Heart disease predicted")
+        mf = main_factor(tbl, values)
+        st.error("### Heart disease predicted" + (
+            f"\n**Main contributing factor: {mf[0]}: {mf[1]}** ({mf[2]:.0%} of the factors that raised the risk)"
+            if mf else ""))
     else:
         st.success("### No heart disease predicted")
     # 2. the percentage

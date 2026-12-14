@@ -167,6 +167,15 @@ def describe(feature, v):
     return (feature, "", None)
 
 
+def main_factor(tbl, values):
+    """The attribute that raised the risk the most (KAN part), as (name, value, share of the risk-raising effect)."""
+    pos = tbl[tbl["Contribution to log-odds"] > 0]
+    if pos.empty:
+        return None
+    name, value, _ = describe(pos.iloc[0]["Feature"], values)
+    return name, value, pos.iloc[0]["Contribution to log-odds"] / pos["Contribution to log-odds"].sum()
+
+
 def details_markdown(p, positive, checks, tbl, values):
     """Markdown shown under the result: confidence score, then (if heart disease is predicted) the explanation."""
     score, level, reasons = confidence_score(p, checks)
@@ -216,12 +225,16 @@ def contribution_chart(tbl):
     return fig
 
 
-def result_html(p, p_et, p_kan, positive, checks):
+def result_html(p, p_et, p_kan, positive, checks, mf=None):
     """Verdict first, then the percentage and progress bar, then the warnings (age message first)."""
     pct = f"{p:.1%}"
     bar = max(0.0, min(1.0, p)) * 100
-    box = ("<div class='ek-box ek-bad'>Heart disease predicted</div>" if positive
-           else "<div class='ek-box ek-good'>No heart disease predicted</div>")
+    if positive:
+        sub = (f"<div class='ek-sub'>Main contributing factor: <b>{mf[0]}: {mf[1]}</b> "
+               f"({mf[2]:.0%} of the factors that raised the risk)</div>" if mf else "")
+        box = f"<div class='ek-box ek-bad'>Heart disease predicted{sub}</div>"
+    else:
+        box = "<div class='ek-box ek-good'>No heart disease predicted</div>"
     warn = "".join(f"<div class='ek-warn'>{msg}</div>" for msg, _, _ in checks)
     return f"""
 <hr class='ek-hr'>
@@ -275,7 +288,7 @@ def predict(age, sex, chest_pain, resting_bp, cholesterol, fbs, rest_ecg, max_hr
     fig = contribution_chart(tbl)
     values = row.iloc[0].to_dict()
     checks = reliability_checks(age, model_age, values, z)
-    html = result_html(p, p_et, p_kan, positive, checks)
+    html = result_html(p, p_et, p_kan, positive, checks, main_factor(tbl, values) if positive else None)
     details = details_markdown(p, positive, checks, tbl, values)
     return html, details, fig, tbl, gr.update(visible=True)
 
@@ -295,6 +308,7 @@ CSS = """
 .ek-fill {height: 100%; background: #1c83e1; border-radius: 4px;}
 .ek-box {padding: .9rem 1.1rem; border-radius: .5rem; font-size: 1.6rem; font-weight: 600; margin-bottom: .8rem;}
 .ek-bad {background: rgba(255,43,43,.09); color: #7d353b;}
+.ek-sub {font-size: 1rem; font-weight: 400; margin-top: .35rem;}
 .ek-good {background: rgba(33,195,84,.1); color: #177233;}
 .ek-warn {margin-top: .6rem; padding: .8rem 1rem; border-radius: .5rem; background: rgba(255,227,18,.12); color: #926c05;}
 .ek-list {margin: 0; padding-left: 1.2rem; line-height: 1.8;}
