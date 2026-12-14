@@ -50,33 +50,158 @@ AGE_MIN, AGE_MAX = 28, 77   # age range of the training patients
 DISCLAIMER = "Research prototype for a bachelor thesis. Not a medical device and not medical advice."
 
 
-# ---------- applicability warnings (Part H.9 / Part G of the notebook) ----------
+# ---------- reliability checks, confidence score and explanation ----------
 NUM_LABELS = {"resting bp s": ("Resting blood pressure", "mm Hg"), "cholesterol": ("Cholesterol", "mg/dl"),
               "max heart rate": ("Maximum heart rate", "bpm"), "oldpeak": ("Oldpeak", "mm")}
 
 
-def applicability_warnings(values, z):
-    """Warnings for patients unlike the training patients. Uses B["applicability"]; returns [] for older model files."""
-    A = B.get("applicability")
-    msgs = []
+def reliability_checks(entered_age, model_age, values, z):
+    """Checks that lower the reliability of a prediction.
+    Returns a list of (warning shown to the user, confidence factor, reason shown under the confidence score).
+    The factors come from the thesis notebook: H.4 (cholesterol not recorded: 88 % vs 97 % accuracy) and
+    H.9 (unusual patients: 75 % vs 96 % accuracy). Age is checked first."""
+    out = []
+    if model_age != entered_age:
+        years = AGE_MIN - entered_age if entered_age < AGE_MIN else entered_age - AGE_MAX
+        out.append((f"The model was trained on patients aged {AGE_MIN}–{AGE_MAX}. An age of {entered_age:g} is outside "
+                    f"that range, so it was treated as {model_age:g} for this prediction; the estimate is less reliable.",
+                    max(0.3, 1 - 0.02 * years),
+                    f"The age ({entered_age:g}) is {years:g} years outside the ages the model learned from "
+                    f"({AGE_MIN}–{AGE_MAX}). The model has never seen such patients and used an age of {model_age:g} "
+                    f"instead; the further outside the range, the lower the confidence."))
     if values["cholesterol"] == 0:
-        msgs.append("Cholesterol was not recorded (0). In testing, the model was less accurate for such patients "
-                    "(88 % vs 97 %), so treat this estimate with more caution.")
-    if not A:
-        return msgs
-    for c, (name, unit) in NUM_LABELS.items():
-        v = values[c]
-        if c in ("cholesterol", "resting bp s") and v == 0:
-            continue                                       # 0 = not measured, handled above
-        lo, hi = A["ranges"][c]
-        if v < lo or v > hi:
-            msgs.append(f"{name} {v:g} {unit} is outside the range seen in training ({lo:g}–{hi:g} {unit}), "
-                        f"so this estimate is less reliable.")
-    d = float(A["nn"].kneighbors(z, n_neighbors=A["k"])[0].mean())
-    if d > A["distance_threshold"]:
-        msgs.append("This patient's combination of values is unusual compared with the training patients. "
-                    "In testing, predictions for such patients were less accurate (75 % vs 96 %).")
-    return msgs
+        out.append(("Cholesterol was not recorded (0). In testing, the model was less accurate for such patients "
+                    "(88 % vs 97 %), so treat this estimate with more caution.", 0.91,
+                    "Cholesterol was not recorded; in testing, accuracy for such patients was 88 % instead of 97 %."))
+    A = B.get("applicability")
+    if A:
+        for c, (name, unit) in NUM_LABELS.items():
+            v = values[c]
+            if c in ("cholesterol", "resting bp s") and v == 0:
+                continue                                       # 0 = not measured
+            lo, hi = A["ranges"][c]
+            if v < lo or v > hi:
+                out.append((f"{name} {v:g} {unit} is outside the range seen in training ({lo:g}–{hi:g} {unit}), "
+                            f"so this estimate is less reliable.", 0.85,
+                            f"{name} ({v:g} {unit}) is outside the range of the training patients ({lo:g}–{hi:g} {unit})."))
+        d = float(A["nn"].kneighbors(z, n_neighbors=A["k"])[0].mean())
+        if d > A["distance_threshold"]:
+            out.append(("This patient's combination of values is unusual compared with the training patients. "
+                        "In testing, predictions for such patients were less accurate (75 % vs 96 %).", 0.78,
+                        "The combination of values is unusual compared with the training patients; in testing, "
+                        "accuracy for such patients was 75 % instead of 96 %."))
+    return out
+
+
+def confidence_score(p, checks):
+    """Confidence indicator (0–100): the model's own certainty, lowered by every reliability check that applies."""
+    tau = CFG["tau"]
+    certainty = (p - tau) / (1 - tau) if p >= tau else (tau - p) / tau   # 0 at the threshold, 1 at 0 % or 100 %
+    score = 50 + 50 * certainty
+    if certainty >= 0.6:
+        reasons = [f"The predicted risk ({p:.0%}) is far from the decision threshold ({tau:.0%}), "
+                   f"so the model is clearly on one side."]
+    elif certainty >= 0.3:
+        reasons = [f"The predicted risk ({p:.0%}) is moderately far from the decision threshold ({tau:.0%})."]
+    else:
+        reasons = [f"The predicted risk ({p:.0%}) is close to the decision threshold ({tau:.0%}), so a small change "
+                   f"in the values could change the prediction."]
+    for _, factor, why in checks:
+        score *= factor
+        reasons.append(f"{why} (confidence −{(1 - factor) * 100:.0f} %)")
+    if not checks:
+        reasons.append("All values are within the range of the training patients, and the patient resembles them.")
+    score = int(round(min(100, max(0, score))))
+    level = "High" if score >= 80 else "Medium" if score >= 60 else "Low"
+    return score, level, reasons
+
+
+def describe(feature, v):
+    """Readable name, the patient's value, and (if the value is a known risk factor) a short medical note."""
+    names = {"chest pain type": dict((b, a) for a, b in CHEST_PAIN), "resting ecg": dict((b, a) for a, b in REST_ECG),
+             "ST slope": {0: "Unknown", **dict((b, a) for a, b in ST_SLOPE)}}
+    if feature == "ST slope":
+        return ("ST slope", names["ST slope"].get(int(v["ST slope"]), "?"),
+                "a flat or downsloping ST segment during exercise is a sign that the heart muscle receives too "
+                "little blood (ischaemia)" if v["ST slope"] in (2, 3) else None)
+    if feature == "chest pain type":
+        return ("Chest pain type", names["chest pain type"][int(v["chest pain type"])],
+                "in the training data, patients with asymptomatic chest pain were the group most often diagnosed "
+                "with heart disease, because coronary disease is often silent" if v["chest pain type"] == 4 else None)
+    if feature == "sex":
+        return ("Sex", "Male" if v["sex"] == 1 else "Female",
+                "men have a higher risk of coronary heart disease than women of the same age" if v["sex"] == 1 else None)
+    if feature == "exercise angina":
+        return ("Exercise-induced angina", "Yes" if v["exercise angina"] == 1 else "No",
+                "chest pain during exercise is a typical sign of narrowed coronary arteries"
+                if v["exercise angina"] == 1 else None)
+    if feature == "oldpeak":
+        return ("Oldpeak (ST depression)", f"{v['oldpeak']:g} mm",
+                "ST depression during exercise indicates reduced blood flow to the heart" if v["oldpeak"] >= 1 else None)
+    if feature == "max heart rate":
+        return ("Maximum heart rate", f"{v['max heart rate']:g} bpm",
+                "a low maximum heart rate during exercise points to reduced exercise capacity, which is linked to "
+                "heart disease" if v["max heart rate"] <= 130 else None)
+    if feature == "cholesterol":
+        if v["cholesterol"] == 0:
+            return ("Cholesterol", "not recorded",
+                    "in the training data, most patients without a recorded cholesterol value had heart disease "
+                    "(a property of how the data was collected, not a medical effect)")
+        return ("Cholesterol", f"{v['cholesterol']:g} mg/dl",
+                "high cholesterol contributes to plaque in the arteries" if v["cholesterol"] >= 240 else None)
+    if feature == "resting bp s":
+        return ("Resting blood pressure", f"{v['resting bp s']:g} mm Hg",
+                "high blood pressure strains the heart and the arteries" if v["resting bp s"] >= 140 else None)
+    if feature == "fasting blood sugar":
+        return ("Fasting blood sugar > 120 mg/dl", "Yes" if v["fasting blood sugar"] == 1 else "No",
+                "high fasting blood sugar (diabetes) is a major risk factor" if v["fasting blood sugar"] == 1 else None)
+    if feature == "resting ecg":
+        return ("Resting ECG", names["resting ecg"][int(v["resting ecg"])],
+                "the resting ECG shows signs of strain or earlier damage" if v["resting ecg"] in (1, 2) else None)
+    if feature == "age":
+        return ("Age", f"{v['age']:g} years", "the risk of heart disease rises with age" if v["age"] >= 55 else None)
+    if feature == "patient cluster (K-Modes)":
+        return ("Patient profile", "similar to higher-risk patients",
+                "the patient's overall combination of values resembles the group of training patients (found by "
+                "K-Modes clustering) in which heart disease was more common")
+    return (feature, "", None)
+
+
+def details_markdown(p, positive, checks, tbl, values):
+    """Markdown shown under the result: confidence score, then (if heart disease is predicted) the explanation."""
+    score, level, reasons = confidence_score(p, checks)
+    md = [f"#### Confidence: {score} / 100 ({level})",
+          "How far this prediction can be trusted, and why:"]
+    md += [f"- {r}" for r in reasons]
+    md.append("\n<small>The confidence score combines the model's own certainty with the reliability checks above, "
+              "using results measured on the test patients. It is a guide, not the exact probability that the "
+              "prediction is correct.</small>")
+    if positive:
+        pos = tbl[tbl["Contribution to log-odds"] > 0]
+        neg = tbl[tbl["Contribution to log-odds"] < 0]
+        md.append("\n#### Why heart disease was predicted")
+        if pos.empty:
+            md.append("No single attribute raised the risk above that of an average patient; the prediction comes "
+                      "from the combination of attributes, which the Extra Trees part of the model captures.")
+        else:
+            total = pos["Contribution to log-odds"].sum()
+            f0 = pos.iloc[0]
+            name, value, note = describe(f0["Feature"], values)
+            md.append(f"The attribute that contributed **most** is **{name}: {value}**, which accounts for "
+                      f"{f0['Contribution to log-odds'] / total:.0%} of the factors that raised the risk"
+                      + (f": {note}." if note else ", compared with an average patient."))
+            if len(pos) > 1:
+                md.append("\nOther attributes that raised the risk:")
+                for _, r in pos.iloc[1:4].iterrows():
+                    n, val, nt = describe(r["Feature"], values)
+                    md.append(f"- **{n}: {val}** ({r['Contribution to log-odds'] / total:.0%})" + (f": {nt}." if nt else "."))
+            if not neg.empty:
+                low = [f"{describe(f, values)[0]} ({describe(f, values)[1]})" for f in neg["Feature"].iloc[:2]]
+                md.append("\nAttributes that lowered the risk: " + ", ".join(low) + ".")
+        md.append(f"\n<small>Based on the KAN part of ET-KAN, which shows the effect of each attribute compared with an "
+                  f"average patient. The Extra Trees part ({CFG['w']:.0%} of the vote) also uses combinations of "
+                  f"attributes, which this explanation does not show.</small>")
+    return "\n".join(md)
 
 
 def contribution_chart(tbl):
@@ -91,41 +216,35 @@ def contribution_chart(tbl):
     return fig
 
 
-def result_html(p, p_et, p_kan, positive, age, model_age, extra_warnings=()):
-    """Big percentage + progress bar (left) and coloured verdict box + details (right), as in the Streamlit app."""
+def result_html(p, p_et, p_kan, positive, checks):
+    """Verdict first, then the percentage and progress bar, then the warnings (age message first)."""
     pct = f"{p:.1%}"
     bar = max(0.0, min(1.0, p)) * 100
-    if positive:
-        box = "<div class='ek-box ek-bad'>Heart disease predicted</div>"
-    else:
-        box = "<div class='ek-box ek-good'>No heart disease predicted</div>"
-    warn = ""
-    if model_age != age:
-        warn = (f"<div class='ek-warn'>The model was trained on patients aged {AGE_MIN}–{AGE_MAX}. An age of "
-                f"{age:g} is outside that range, so it was treated as {model_age:g} for this prediction; "
-                f"the estimate is less reliable.</div>")
-    for msg in extra_warnings:
-        warn += f"<div class='ek-warn'>{msg}</div>"
+    box = ("<div class='ek-box ek-bad'>Heart disease predicted</div>" if positive
+           else "<div class='ek-box ek-good'>No heart disease predicted</div>")
+    warn = "".join(f"<div class='ek-warn'>{msg}</div>" for msg, _, _ in checks)
     return f"""
 <hr class='ek-hr'>
+{box}
 <div class='ek-row'>
   <div class='ek-left'>
     <div class='ek-label'>Heart disease risk</div>
     <div class='ek-pct'>{pct}</div>
     <div class='ek-track'><div class='ek-fill' style='width:{bar:.1f}%'></div></div>
-    {warn}
   </div>
   <div class='ek-right'>
-    {box}
     <ul class='ek-list'>
       <li>ET-KAN risk probability: <b>{pct}</b> (decision threshold τ = {CFG['tau']})</li>
       <li>Extra Trees part: {p_et:.1%} | KAN part: {p_kan:.1%} | fusion weight w = {CFG['w']}</li>
     </ul>
   </div>
-</div>"""
+</div>
+{warn}"""
 
 
 def predict(age, sex, chest_pain, resting_bp, cholesterol, fbs, rest_ecg, max_hr, ex_angina, oldpeak, st_slope):
+    if any(v is None for v in (sex, chest_pain, fbs, rest_ecg, ex_angina, st_slope)):
+        raise gr.Error("Please fill in all required fields (marked *).")
     age = min(150.0, max(1.0, float(age if age is not None else 54)))
     model_age = float(min(max(age, AGE_MIN), AGE_MAX))
     row = pd.DataFrame([{
@@ -151,8 +270,11 @@ def predict(age, sex, chest_pain, resting_bp, cholesterol, fbs, rest_ecg, max_hr
     tbl["Contribution to log-odds"] = tbl["Contribution to log-odds"].round(3)
 
     fig = contribution_chart(tbl)
-    html = result_html(p, p_et, p_kan, positive, age, model_age, applicability_warnings(row.iloc[0].to_dict(), z))
-    return html, fig, tbl, gr.update(visible=True)
+    values = row.iloc[0].to_dict()
+    checks = reliability_checks(age, model_age, values, z)
+    html = result_html(p, p_et, p_kan, positive, checks)
+    details = details_markdown(p, positive, checks, tbl, values)
+    return html, details, fig, tbl, gr.update(visible=True)
 
 
 # ---------- look of the Streamlit app ----------
@@ -168,7 +290,7 @@ CSS = """
 .ek-pct {font-size: 2.25rem; line-height: 1.3; margin-bottom: .6rem;}
 .ek-track {height: 8px; border-radius: 4px; background: rgba(49,51,63,.12); overflow: hidden;}
 .ek-fill {height: 100%; background: #1c83e1; border-radius: 4px;}
-.ek-box {padding: 1rem 1.1rem; border-radius: .5rem; font-size: 1.6rem; font-weight: 600; margin-bottom: .8rem;}
+.ek-box {padding: .9rem 1.1rem; border-radius: .5rem; font-size: 1.6rem; font-weight: 600; margin-bottom: .8rem;}
 .ek-bad {background: rgba(255,43,43,.09); color: #7d353b;}
 .ek-good {background: rgba(33,195,84,.1); color: #177233;}
 .ek-warn {margin-top: .6rem; padding: .8rem 1rem; border-radius: .5rem; background: rgba(255,227,18,.12); color: #926c05;}
@@ -194,21 +316,23 @@ def build_demo():
         with gr.Row():
             with gr.Column():
                 age = gr.Number(value=54, minimum=1, maximum=150, step=1, precision=0, label="Age (years)")
-                sex = gr.Dropdown(SEX, value=1, label="Sex")
-                cp = gr.Dropdown(CHEST_PAIN, value=4, label="Chest pain type")
+                sex = gr.Dropdown(SEX, value=1, label="Sex *")
+                cp = gr.Dropdown(CHEST_PAIN, value=4, label="Chest pain type *")
                 bp = gr.Number(value=130.0, minimum=0, maximum=300, label="Resting blood pressure (mm Hg)")
                 chol = gr.Number(value=240.0, minimum=0, maximum=1000,
                                  label="Serum cholesterol (mg/dl); enter 0 if not measured")
-                fbs = gr.Dropdown(YES_NO, value=0, label="Fasting blood sugar > 120 mg/dl")
+                fbs = gr.Dropdown(YES_NO, value=0, label="Fasting blood sugar > 120 mg/dl *")
             with gr.Column():
-                ecg = gr.Dropdown(REST_ECG, value=0, label="Resting ECG")
+                ecg = gr.Dropdown(REST_ECG, value=0, label="Resting ECG *")
                 hr = gr.Number(value=140.0, minimum=30, maximum=250, label="Maximum heart rate achieved (bpm)")
-                ang = gr.Dropdown(YES_NO, value=0, label="Exercise-induced angina")
+                ang = gr.Dropdown(YES_NO, value=0, label="Exercise-induced angina *")
                 op = gr.Number(value=1.0, minimum=-5, maximum=10, step=0.1, label="Oldpeak (ST depression, mm)")
-                sl = gr.Dropdown(ST_SLOPE, value=2, label="ST slope (peak exercise)")
+                sl = gr.Dropdown(ST_SLOPE, value=2, label="ST slope (peak exercise) *")
+        gr.Markdown("<span style='color:#ff4b4b'>*</span> Required field")
         btn = gr.Button("Predict", variant="primary", size="md", elem_id="ek-predict")
 
         result = gr.HTML()
+        details = gr.Markdown()
         with gr.Row(visible=False) as explain:
             with gr.Column():
                 plot = gr.Plot(show_label=False)
@@ -217,7 +341,7 @@ def build_demo():
                 tab = gr.Dataframe(show_label=False, interactive=False)
 
         inputs = [age, sex, cp, bp, chol, fbs, ecg, hr, ang, op, sl]
-        btn.click(predict, inputs=inputs, outputs=[result, plot, tab, explain])
+        btn.click(predict, inputs=inputs, outputs=[result, details, plot, tab, explain])
         if B.get("examples"):
             gr.Examples(examples=B["examples"], inputs=inputs, label="Example patients from the test set")
         gr.HTML(f"<div class='ek-caption'>{DISCLAIMER}</div>")
