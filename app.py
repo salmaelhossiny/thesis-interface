@@ -334,7 +334,7 @@ def build_demo():
             with gr.Column():
                 age = gr.Number(value=54, minimum=1, maximum=150, step=1, precision=0, label="Age (years)")
                 sex = gr.Dropdown(SEX, value=None, label="Sex *", info="Required")
-                cp = gr.Dropdown(CHEST_PAIN, value=None, label="Chest pain type *", info="Required")
+                cp = gr.Dropdown(CHEST_PAIN, value=None, label="Chest pain type * (asymptomatic = no chest pain)", info="Required")
                 bp = gr.Number(value=130.0, minimum=0, maximum=300, label="Resting blood pressure (mm Hg)")
                 chol = gr.Number(value=240.0, minimum=0, maximum=1000,
                                  label="Serum cholesterol (mg/dl), below 200 is normal; enter 0 if not measured")

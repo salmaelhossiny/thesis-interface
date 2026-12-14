@@ -274,7 +274,7 @@ c1, c2 = st.columns(2)
 with c1:
     age = st.number_input("Age (years)", min_value=1, max_value=150, key="age", step=1)
     sex = pick("Sex :red[*]", SEX, "sex")
-    cp = pick("Chest pain type :red[*]", CHEST_PAIN, "cp")
+    cp = pick("Chest pain type :red[*] (asymptomatic = no chest pain)", CHEST_PAIN, "cp")
     bp = st.number_input("Resting blood pressure (mm Hg)", 0.0, 300.0, key="bp")
     chol = st.number_input("Serum cholesterol (mg/dl), below 200 is normal; enter 0 if not measured", 0.0, 1000.0, key="chol")
     fbs = pick("Fasting blood sugar > 120 mg/dl :red[*]", YES_NO, "fbs")
