@@ -46,6 +46,7 @@ ST_SLOPE = [("Upsloping", 1), ("Flat", 2), ("Downsloping", 3)]
 YES_NO = [("No", 0), ("Yes", 1)]
 SEX = [("Female", 0), ("Male", 1)]
 AGE_MIN, AGE_MAX = 28, 77   # age range of the training patients
+DISCLAIMER = "Research prototype for a bachelor thesis."
 
 
 
