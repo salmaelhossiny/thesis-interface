@@ -343,7 +343,7 @@ def build_demo():
                 ecg = gr.Dropdown(REST_ECG, value=None, label="Resting ECG *", info="Required")
                 hr = gr.Number(value=140.0, minimum=30, maximum=250, label="Maximum heart rate achieved (bpm), normal from 60 to 202")
                 ang = gr.Dropdown(YES_NO, value=None, label="Exercise-induced angina *", info="Required")
-                op = gr.Number(value=1.0, minimum=-5, maximum=10, step=0.1, label="Oldpeak (ST depression, mm)")
+                op = gr.Number(value=1.0, minimum=-5, maximum=10, step=0.1, label="Oldpeak (ST depression, mm), 1 mm or more is abnormal")
                 sl = gr.Dropdown(ST_SLOPE, value=None, label="ST slope (peak exercise) *", info="Required")
         gr.Markdown("<span style='color:#ff4b4b'>*</span> Required field")
         btn = gr.Button("Predict", variant="primary", size="md", elem_id="ek-predict")
