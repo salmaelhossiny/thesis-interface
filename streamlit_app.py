@@ -46,6 +46,8 @@ SEX = [("Female", 0), ("Male", 1)]
 
 AGE_MIN, AGE_MAX = 28, 77   # age range of the training patients
 
+KEYS = ["age", "sex", "cp", "bp", "chol", "fbs", "ecg", "hr", "ang", "op", "sl"]
+DEFAULTS = [54, 1, 4, 130.0, 240.0, 0, 0, 140.0, 0, 1.0, 2]
 
 
 def predict(age, sex, chest_pain, resting_bp, cholesterol, fbs, rest_ecg, max_hr, ex_angina, oldpeak, st_slope):
@@ -69,7 +71,38 @@ def predict(age, sex, chest_pain, resting_bp, cholesterol, fbs, rest_ecg, max_hr
     tbl["Effect"] = np.where(tbl["Contribution to log-odds"] > 0,
                              "raises risk vs average patient", "lowers risk vs average patient")
     tbl["Contribution to log-odds"] = tbl["Contribution to log-odds"].round(3)
-    return p, p_et, p_kan, tbl
+    warnings_ = applicability_warnings(row.iloc[0].to_dict(), z)
+    return p, p_et, p_kan, tbl, warnings_
+
+
+
+# ---------- applicability warnings (Part H.9 / Part G of the notebook) ----------
+NUM_LABELS = {"resting bp s": ("Resting blood pressure", "mm Hg"), "cholesterol": ("Cholesterol", "mg/dl"),
+              "max heart rate": ("Maximum heart rate", "bpm"), "oldpeak": ("Oldpeak", "mm")}
+
+
+def applicability_warnings(values, z):
+    """Warnings for patients unlike the training patients. Uses B["applicability"]; returns [] for older model files."""
+    A = B.get("applicability")
+    msgs = []
+    if values["cholesterol"] == 0:
+        msgs.append("Cholesterol was not recorded (0). In testing, the model was less accurate for such patients "
+                    "(88 % vs 97 %), so treat this estimate with more caution.")
+    if not A:
+        return msgs
+    for c, (name, unit) in NUM_LABELS.items():
+        v = values[c]
+        if c in ("cholesterol", "resting bp s") and v == 0:
+            continue                                       # 0 = not measured, handled above
+        lo, hi = A["ranges"][c]
+        if v < lo or v > hi:
+            msgs.append(f"{name} {v:g} {unit} is outside the range seen in training ({lo:g}–{hi:g} {unit}), "
+                        f"so this estimate is less reliable.")
+    d = float(A["nn"].kneighbors(z, n_neighbors=A["k"])[0].mean())
+    if d > A["distance_threshold"]:
+        msgs.append("This patient's combination of values is unusual compared with the training patients. "
+                    "In testing, predictions for such patients were less accurate (75 % vs 96 %).")
+    return msgs
 
 
 def contribution_chart(tbl):
@@ -84,52 +117,41 @@ def contribution_chart(tbl):
     return fig
 
 
-# ---------- input helpers: every field starts empty and is required ----------
+# ---------- default / example values ----------
+for k, v in zip(KEYS, DEFAULTS):
+    st.session_state.setdefault(k, v)
+
 def pick(label, options, key):
     values = [v for _, v in options]
     names = {v: n for n, v in options}
-    return st.radio(f"{label} *", values, index=None, horizontal=True,
-                    format_func=lambda v: names[v], key=key)
-
-
-def num(label, key, min_value=None, max_value=None, step=1.0, fmt=None):
-    return st.number_input(f"{label} *", min_value=min_value, max_value=max_value, value=None,
-                           step=step, format=fmt, placeholder="Enter a value", key=key)
+    if st.session_state[key] not in values:
+        st.session_state[key] = values[0]
+    return st.selectbox(label, values, format_func=lambda v: names[v], key=key)
 
 
 # ---------- page ----------
 st.title("ET-KAN: heart disease risk prediction")
 st.markdown("Hybrid of **Extra Trees** and a **Kolmogorov–Arnold Network**. "
             "Enter a patient's data and press **Predict** to estimate their heart disease risk.")
-st.caption("Fields marked * are required.")
 
 c1, c2 = st.columns(2)
 with c1:
-    age = num("Age (years)", "age", min_value=0, step=1, fmt="%d")
+    age = st.number_input("Age (years)", 1, 120, key="age", step=1)
     sex = pick("Sex", SEX, "sex")
     cp = pick("Chest pain type", CHEST_PAIN, "cp")
-    bp = num("Resting blood pressure (mm Hg)", "bp", 0.0, 300.0)
-    chol = num("Serum cholesterol (mg/dl); enter 0 if not measured", "chol", 0.0, 1000.0)
+    bp = st.number_input("Resting blood pressure (mm Hg)", 0.0, 300.0, key="bp")
+    chol = st.number_input("Serum cholesterol (mg/dl); enter 0 if not measured", 0.0, 1000.0, key="chol")
     fbs = pick("Fasting blood sugar > 120 mg/dl", YES_NO, "fbs")
 with c2:
     ecg = pick("Resting ECG", REST_ECG, "ecg")
-    hr = num("Maximum heart rate achieved (bpm)", "hr", 30.0, 250.0)
+    hr = st.number_input("Maximum heart rate achieved (bpm)", 30.0, 250.0, key="hr")
     ang = pick("Exercise-induced angina", YES_NO, "ang")
-    op = num("Oldpeak (ST depression, mm)", "op", -5.0, 10.0, step=0.1)
+    op = st.number_input("Oldpeak (ST depression, mm)", -5.0, 10.0, step=0.1, key="op")
     sl = pick("ST slope (peak exercise)", ST_SLOPE, "sl")
 
-FIELDS = {"Age": age, "Sex": sex, "Chest pain type": cp, "Resting blood pressure": bp,
-          "Serum cholesterol": chol, "Fasting blood sugar": fbs, "Resting ECG": ecg,
-          "Maximum heart rate": hr, "Exercise-induced angina": ang, "Oldpeak": op, "ST slope": sl}
-
 if st.button("Predict", type="primary"):
-    missing = [name for name, v in FIELDS.items() if v is None]
-    if missing:
-        st.error("Please fill in all required fields (*). Missing: " + ", ".join(missing))
-        st.stop()
-    age = int(age)
     model_age = min(max(age, AGE_MIN), AGE_MAX)
-    p, p_et, p_kan, tbl = predict(model_age, sex, cp, bp, chol, fbs, ecg, hr, ang, op, sl)
+    p, p_et, p_kan, tbl, extra_warnings = predict(model_age, sex, cp, bp, chol, fbs, ecg, hr, ang, op, sl)
     positive = p >= CFG["tau"]
 
     st.divider()
@@ -140,6 +162,8 @@ if st.button("Predict", type="primary"):
         if model_age != age:
             st.warning(f"The model was trained on patients aged {AGE_MIN}–{AGE_MAX}. An age of {age} is outside "
                        f"that range, so it was treated as {model_age} for this prediction; the estimate is less reliable.")
+        for msg in extra_warnings:
+            st.warning(msg)
     with r2:
         if positive:
             st.error("### Heart disease predicted")
