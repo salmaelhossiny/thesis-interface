@@ -47,7 +47,7 @@ YES_NO = [("No", 0), ("Yes", 1)]
 SEX = [("Female", 0), ("Male", 1)]
 AGE_MIN, AGE_MAX = 28, 77   # age range of the training patients
 
-DISCLAIMER = "Research prototype for a bachelor thesis. Not a medical device and not medical advice."
+
 
 
 # ---------- reliability checks, confidence score and explanation ----------
@@ -183,8 +183,7 @@ def details_markdown(p, positive, checks, tbl, values):
           "How far this prediction can be trusted, and why:"]
     md += [f"- {r}" for r in reasons]
     md.append("\n<small>The confidence score combines the model's own certainty with the reliability checks above, "
-              "using results measured on the test patients. It is a guide, not the exact probability that the "
-              "prediction is correct.</small>")
+              "using results measured on the test patients.</small>")
     if positive:
         pos = tbl[tbl["Contribution to log-odds"] > 0]
         neg = tbl[tbl["Contribution to log-odds"] < 0]
