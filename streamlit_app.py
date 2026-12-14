@@ -325,4 +325,4 @@ elif predict_clicked:
         st.markdown("**Feature contributions (KAN)**")
         st.dataframe(tbl, hide_index=True, width="stretch")
 
-st.caption("Research prototype for a bachelor thesis.)
+st.caption("Research prototype for a bachelor thesis.")
