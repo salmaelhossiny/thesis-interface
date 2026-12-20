@@ -51,6 +51,29 @@ DISCLAIMER = "Research prototype for a bachelor thesis."
 
 
 
+# ---------- age extrapolation outside the training ages (28–77) ----------
+# The model was trained on patients aged 28–77. For other ages it predicts at the nearest training age and the
+# risk is then shifted by the age effect estimated from the 952 training patients: a logistic regression of
+# heart disease on all 11 attributes gives beta = 0.0244 per year of age (odds x1.28 per 10 years,
+# 95 % CI 1.01–1.69). All test patients are aged 28–77, so this never changes any reported result.
+AGE_BETA, AGE_OR10 = 0.0244, 1.28
+
+
+def age_extrapolate(p, tbl, age, model_age):
+    """Shift the risk on the log-odds scale for ages outside 28–77; unchanged inside."""
+    if age == model_age:
+        return p, tbl
+    shift = AGE_BETA * (age - model_age)
+    q = min(max(p, 1e-6), 1 - 1e-6)
+    p_adj = 1 / (1 + np.exp(-(np.log(q / (1 - q)) + shift)))
+    t = tbl.copy()
+    t.loc[t["Feature"] == "age", "Contribution to log-odds"] = (
+        t.loc[t["Feature"] == "age", "Contribution to log-odds"] + shift).round(3)
+    t = t.sort_values("Contribution to log-odds", key=np.abs, ascending=False).reset_index(drop=True)
+    t["Effect"] = np.where(t["Contribution to log-odds"] > 0, "raises risk vs average patient", "lowers risk vs average patient")
+    return float(p_adj), t
+
+
 # ---------- reliability checks, confidence score and explanation ----------
 NUM_LABELS = {"resting bp s": ("Resting blood pressure", "mm Hg"), "cholesterol": ("Cholesterol", "mg/dl"),
               "max heart rate": ("Maximum heart rate", "bpm"), "oldpeak": ("Oldpeak", "mm")}
@@ -64,12 +87,15 @@ def reliability_checks(entered_age, model_age, values, z):
     out = []
     if model_age != entered_age:
         years = AGE_MIN - entered_age if entered_age < AGE_MIN else entered_age - AGE_MAX
-        out.append((f"The model was trained on patients aged {AGE_MIN}–{AGE_MAX}. An age of {entered_age:g} is outside "
-                    f"that range, so the estimate is less reliable.",
+        child = (" Coronary heart disease is very rare in children and adolescents, and this model is meant for adults."
+                 if entered_age < 18 else "")
+        out.append((f"The model was trained on patients aged {AGE_MIN}–{AGE_MAX}. For an age of {entered_age:g}, the risk "
+                    f"was extrapolated from age {model_age:g} using the age effect measured in the training patients "
+                    f"(odds ×{AGE_OR10} per 10 years), so the estimate is less reliable.{child}",
                     max(0.3, 1 - 0.02 * years),
                     f"The age ({entered_age:g}) is {years:g} years outside the ages the model learned from "
-                    f"({AGE_MIN}–{AGE_MAX}). The model has never seen such patients and used an age of {model_age:g} "
-                    f"instead; the further outside the range, the lower the confidence."))
+                    f"({AGE_MIN}–{AGE_MAX}); the risk was extrapolated from age {model_age:g}. The further outside "
+                    f"the range, the lower the confidence."))
     if values["cholesterol"] == 0:
         out.append(("Cholesterol was not recorded (0). In testing, the model was less accurate for such patients "
                     "(88 % vs 97 %), so treat this estimate with more caution.", 0.91,
@@ -225,7 +251,7 @@ def contribution_chart(tbl):
     return fig
 
 
-def result_html(p, p_et, p_kan, positive, checks, mf=None):
+def result_html(p, p_et, p_kan, positive, checks, mf=None, extrap=None):
     """Verdict first, then the percentage and progress bar, then the warnings (age message first)."""
     pct = f"{p:.1%}"
     bar = max(0.0, min(1.0, p)) * 100
@@ -236,6 +262,8 @@ def result_html(p, p_et, p_kan, positive, checks, mf=None):
     else:
         box = "<div class='ek-box ek-good'>No heart disease predicted</div>"
     warn = "".join(f"<div class='ek-warn'>{msg}</div>" for msg, _, _ in checks)
+    extra = (f"<li>Model risk at age {extrap[0]:g}: {extrap[1]:.1%}, extrapolated to age {extrap[2]:g}: <b>{pct}</b></li>"
+             if extrap else "")
     return f"""
 <hr class='ek-hr'>
 {box}
@@ -249,6 +277,7 @@ def result_html(p, p_et, p_kan, positive, checks, mf=None):
     <ul class='ek-list'>
       <li>ET-KAN risk probability: <b>{pct}</b> (decision threshold τ = {CFG['tau']})</li>
       <li>Extra Trees part: {p_et:.1%} | KAN part: {p_kan:.1%} | fusion weight w = {CFG['w']}</li>
+      {extra}
     </ul>
   </div>
 </div>
@@ -271,8 +300,7 @@ def predict(age, sex, chest_pain, resting_bp, cholesterol, fbs, rest_ecg, max_hr
     z = PP.transform(row)                                   # the authors' preprocessing (fitted on training data)
     p_et = float(MODEL.et.predict_proba(z)[0, 1])
     p_kan = float(MODEL.kan.predict_proba(z)[0, 1])
-    p = CFG["w"] * p_et + (1 - CFG["w"]) * p_kan            # ET-KAN soft voting
-    positive = p >= CFG["tau"]
+    p_model = CFG["w"] * p_et + (1 - CFG["w"]) * p_kan      # ET-KAN soft voting
 
     # KAN explanation: each feature's contribution to the log-odds vs the average training patient
     contrib = {}
@@ -284,11 +312,15 @@ def predict(age, sex, chest_pain, resting_bp, cholesterol, fbs, rest_ecg, max_hr
     tbl["Effect"] = np.where(tbl["Contribution to log-odds"] > 0,
                              "raises risk vs average patient", "lowers risk vs average patient")
     tbl["Contribution to log-odds"] = tbl["Contribution to log-odds"].round(3)
+    p, tbl = age_extrapolate(p_model, tbl, age, model_age)          # only changes ages outside 28–77
+    positive = p >= CFG["tau"]
 
     fig = contribution_chart(tbl)
     values = row.iloc[0].to_dict()
     checks = reliability_checks(age, model_age, values, z)
-    html = result_html(p, p_et, p_kan, positive, checks, main_factor(tbl, values) if positive else None)
+    values = {**values, "age": float(age)}                             # the explanation shows the entered age
+    html = result_html(p, p_et, p_kan, positive, checks, main_factor(tbl, values) if positive else None,
+                       (model_age, p_model, age) if age != model_age else None)
     details = details_markdown(p, positive, checks, tbl, values)
     return html, details, fig, tbl, gr.update(visible=True)
 
