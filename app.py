@@ -58,7 +58,8 @@ DISCLAIMER = "Research prototype for a bachelor thesis."
 # risk is then shifted by the age effect estimated from the 952 training patients: a logistic regression of
 # heart disease on all 11 attributes gives beta = 0.0244 per year of age (odds x1.28 per 10 years,
 # 95 % CI 1.01–1.69). All test patients are aged 28–77, so this never changes any reported result.
-AGE_BETA = B.get("age_beta", 0.0244)                # per year, from the training patients (Part J / Part K)
+AGE_BETA = 0.0244   # per year: age effect in the paper's 952 training patients (Part J), used for ages outside the
+                    # model's range with either model file (the India data shows no age effect, Part I)
 AGE_OR10 = round(float(np.exp(10 * AGE_BETA)), 2)
 
 
@@ -93,7 +94,7 @@ def reliability_checks(entered_age, model_age, values, z):
         child = (" Coronary heart disease is very rare in children and adolescents, and this model is meant for adults."
                  if entered_age < 18 else "")
         out.append((f"The model was trained on patients aged {AGE_MIN}–{AGE_MAX}. For an age of {entered_age:g}, the risk "
-                    f"was extrapolated from age {model_age:g} using the age effect measured in the training patients "
+                    f"was extrapolated from age {model_age:g} using the age effect measured in the paper's patients "
                     f"(odds ×{AGE_OR10} per 10 years), so the estimate is less reliable.{child}",
                     max(0.3, 1 - 0.02 * years),
                     f"The age ({entered_age:g}) is {years:g} years outside the ages the model learned from "
