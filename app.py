@@ -21,7 +21,9 @@ try:
 except ImportError:
     pass
 
-BUNDLE_PATH = os.environ.get("ETKAN_MODEL", "etkan_model.pkl")
+# The age-extended model (Part K of the notebook) is used when its file is present; otherwise the research model.
+BUNDLE_PATH = os.environ.get("ETKAN_MODEL") or next(
+    (f for f in ["etkan_model_age_extended.pkl", "etkan_model.pkl"] if os.path.exists(f)), "etkan_model.pkl")
 with open(BUNDLE_PATH, "rb") as f:
     B = cloudpickle.load(f)
 PP, MODEL, CFG = B["pp"], B["model"], B["cfg"]
@@ -45,7 +47,7 @@ REST_ECG = [("Normal", 0), ("ST-T wave abnormality", 1), ("Left ventricular hype
 ST_SLOPE = [("Upsloping", 1), ("Flat", 2), ("Downsloping", 3)]
 YES_NO = [("No", 0), ("Yes", 1)]
 SEX = [("Female", 0), ("Male", 1)]
-AGE_MIN, AGE_MAX = 28, 77   # age range of the training patients
+AGE_MIN, AGE_MAX = B.get("age_range", (28, 77))   # ages of the training patients (20–80 for the age-extended model)
 DISCLAIMER = "Research prototype for a bachelor thesis."
 
 
@@ -56,7 +58,8 @@ DISCLAIMER = "Research prototype for a bachelor thesis."
 # risk is then shifted by the age effect estimated from the 952 training patients: a logistic regression of
 # heart disease on all 11 attributes gives beta = 0.0244 per year of age (odds x1.28 per 10 years,
 # 95 % CI 1.01–1.69). All test patients are aged 28–77, so this never changes any reported result.
-AGE_BETA, AGE_OR10 = 0.0244, 1.28
+AGE_BETA = B.get("age_beta", 0.0244)                # per year, from the training patients (Part J / Part K)
+AGE_OR10 = round(float(np.exp(10 * AGE_BETA)), 2)
 
 
 def age_extrapolate(p, tbl, age, model_age):
@@ -261,7 +264,8 @@ def result_html(p, p_et, p_kan, positive, checks, mf=None, extrap=None):
         box = f"<div class='ek-box ek-bad'>Heart disease predicted{sub}</div>"
     else:
         box = "<div class='ek-box ek-good'>No heart disease predicted</div>"
-    warn = "".join(f"<div class='ek-warn'>{msg}</div>" for msg, _, _ in checks)
+    warn = "".join(f"<div class='ek-warn'>{msg}</div>" for msg, _, _ in checks
+                   if not (positive and msg.startswith("The model was trained on patients aged")))   # no age message when heart disease is predicted
     extra = (f"<li>Model risk at age {extrap[0]:g}: {extrap[1]:.1%}, extrapolated to age {extrap[2]:g}: <b>{pct}</b></li>"
              if extrap else "")
     return f"""
