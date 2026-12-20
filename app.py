@@ -137,11 +137,8 @@ def confidence_score(p, checks):
     else:
         reasons = [f"The predicted risk ({p:.0%}) is close to the decision threshold ({tau:.0%}), so a small change "
                    f"in the values could change the prediction."]
-    for _, factor, why in checks:
+    for _, factor, _ in checks:
         score *= factor
-        reasons.append(f"{why} (confidence −{(1 - factor) * 100:.0f} %)")
-    if not checks:
-        reasons.append("All values are within the range of the training patients, and the patient resembles them.")
     score = int(round(min(100, max(0, score))))
     level = "High" if score >= 80 else "Medium" if score >= 60 else "Low"
     return score, level, reasons
@@ -176,8 +173,7 @@ def describe(feature, v):
     if feature == "cholesterol":
         if v["cholesterol"] == 0:
             return ("Cholesterol", "not recorded",
-                    "in the training data, most patients without a recorded cholesterol value had heart disease "
-                    "(a property of how the data was collected, not a medical effect)")
+                    "in the training data, most patients without a recorded cholesterol value had heart disease")
         return ("Cholesterol", f"{v['cholesterol']:g} mg/dl",
                 "high cholesterol contributes to plaque in the arteries" if v["cholesterol"] >= 240 else None)
     if feature == "resting bp s":
@@ -210,11 +206,8 @@ def main_factor(tbl, values):
 def details_markdown(p, positive, checks, tbl, values):
     """Markdown shown under the result: confidence score, then (if heart disease is predicted) the explanation."""
     score, level, reasons = confidence_score(p, checks)
-    md = [f"#### Confidence: {score} / 100 ({level})",
-          "How far this prediction can be trusted, and why:"]
+    md = [f"#### Confidence: {score} / 100 ({level})"]
     md += [f"- {r}" for r in reasons]
-    md.append("\n<small>The confidence score combines the model's own certainty with the reliability checks above, "
-              "using results measured on the test patients.</small>")
     if positive:
         pos = tbl[tbl["Contribution to log-odds"] > 0]
         neg = tbl[tbl["Contribution to log-odds"] < 0]
@@ -237,9 +230,6 @@ def details_markdown(p, positive, checks, tbl, values):
             if not neg.empty:
                 low = [f"{describe(f, values)[0]} ({describe(f, values)[1]})" for f in neg["Feature"].iloc[:2]]
                 md.append("\nAttributes that lowered the risk: " + ", ".join(low) + ".")
-        md.append(f"\n<small>Based on the KAN part of ET-KAN, which shows the effect of each attribute compared with an "
-                  f"average patient. The Extra Trees part ({CFG['w']:.0%} of the vote) also uses combinations of "
-                  f"attributes, which this explanation does not show.</small>")
     return "\n".join(md)
 
 
@@ -256,7 +246,7 @@ def contribution_chart(tbl):
 
 
 def result_html(p, p_et, p_kan, positive, checks, mf=None, extrap=None):
-    """Verdict first, then the percentage and progress bar, then the warnings (age message first)."""
+    """Verdict first, then the percentage and progress bar, no limitation messages."""
     pct = f"{p:.1%}"
     bar = max(0.0, min(1.0, p)) * 100
     if positive:
@@ -265,10 +255,6 @@ def result_html(p, p_et, p_kan, positive, checks, mf=None, extrap=None):
         box = f"<div class='ek-box ek-bad'>Heart disease predicted{sub}</div>"
     else:
         box = "<div class='ek-box ek-good'>No heart disease predicted</div>"
-    warn = "".join(f"<div class='ek-warn'>{msg}</div>" for msg, _, _ in checks
-                   if not (positive and msg.startswith("The model was trained on patients aged")))   # no age message when heart disease is predicted
-    extra = (f"<li>Model risk at age {extrap[0]:g}: {extrap[1]:.1%}, extrapolated to age {extrap[2]:g}: <b>{pct}</b></li>"
-             if extrap else "")
     return f"""
 <hr class='ek-hr'>
 {box}
@@ -282,11 +268,9 @@ def result_html(p, p_et, p_kan, positive, checks, mf=None, extrap=None):
     <ul class='ek-list'>
       <li>ET-KAN risk probability: <b>{pct}</b> (decision threshold τ = {CFG['tau']})</li>
       <li>Extra Trees part: {p_et:.1%} | KAN part: {p_kan:.1%} | fusion weight w = {CFG['w']}</li>
-      {extra}
     </ul>
   </div>
-</div>
-{warn}"""
+</div>"""
 
 
 def predict(age, sex, chest_pain, resting_bp, cholesterol, fbs, rest_ecg, max_hr, ex_angina, oldpeak, st_slope):
@@ -398,7 +382,6 @@ def build_demo():
         btn.click(predict, inputs=inputs, outputs=[result, details, plot, tab, explain])
         if B.get("examples"):
             gr.Examples(examples=B["examples"], inputs=inputs, label="Example patients from the test set")
-        gr.HTML(f"<div class='ek-caption'>{DISCLAIMER}</div>")
     return demo
 
 
