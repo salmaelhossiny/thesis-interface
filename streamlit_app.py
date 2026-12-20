@@ -12,7 +12,9 @@ import streamlit as st
 
 st.set_page_config(page_title="ET-KAN heart disease risk", layout="wide")
 
-BUNDLE_PATH = os.environ.get("ETKAN_MODEL", "etkan_model.pkl")
+# The age-extended model (Part K of the notebook) is used when its file is present; otherwise the research model.
+BUNDLE_PATH = os.environ.get("ETKAN_MODEL") or next(
+    (f for f in ["etkan_model_age_extended.pkl", "etkan_model.pkl"] if os.path.exists(f)), "etkan_model.pkl")
 
 
 @st.cache_resource
@@ -44,7 +46,7 @@ ST_SLOPE = [("Upsloping", 1), ("Flat", 2), ("Downsloping", 3)]
 YES_NO = [("No", 0), ("Yes", 1)]
 SEX = [("Female", 0), ("Male", 1)]
 
-AGE_MIN, AGE_MAX = 28, 77   # age range of the training patients
+AGE_MIN, AGE_MAX = B.get("age_range", (28, 77))   # ages of the training patients (20–80 for the age-extended model)
 
 KEYS = ["age", "sex", "cp", "bp", "chol", "fbs", "ecg", "hr", "ang", "op", "sl"]
 DEFAULTS = [54, None, None, 130.0, 240.0, None, None, 140.0, None, 1.0, None]   # None = option not chosen yet
@@ -82,7 +84,8 @@ def predict(age, sex, chest_pain, resting_bp, cholesterol, fbs, rest_ecg, max_hr
 # risk is then shifted by the age effect estimated from the 952 training patients: a logistic regression of
 # heart disease on all 11 attributes gives beta = 0.0244 per year of age (odds x1.28 per 10 years,
 # 95 % CI 1.01–1.69). All test patients are aged 28–77, so this never changes any reported result.
-AGE_BETA, AGE_OR10 = 0.0244, 1.28
+AGE_BETA = B.get("age_beta", 0.0244)                # per year, from the training patients (Part J / Part K)
+AGE_OR10 = round(float(np.exp(10 * AGE_BETA)), 2)
 
 
 def age_extrapolate(p, tbl, age, model_age):
@@ -345,6 +348,8 @@ elif predict_clicked:
                        if age != model_age else ""))
     # 3. warnings (the age message first), then the confidence score and, for heart disease, the explanation
     for msg, _, _ in checks:
+        if positive and msg.startswith("The model was trained on patients aged"):
+            continue                                                   # no age message when heart disease is predicted
         st.warning(msg)
     st.markdown(details_markdown(p, positive, checks, tbl, values), unsafe_allow_html=True)
 
