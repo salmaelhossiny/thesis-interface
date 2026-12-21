@@ -371,7 +371,7 @@ def build_demo():
                 hr = gr.Number(value=140.0, minimum=30, maximum=250, label="Maximum heart rate achieved (bpm), normal from 60 to 202 | ⁧أقصى نبض للقلب⁩")
                 ang = gr.Dropdown(YES_NO, value=None, label="Exercise-induced angina | ⁧ذبحة مع المجهود⁩ *", info="Required | ⁧مطلوب⁩")
                 op = gr.Number(value=1.0, minimum=-5, maximum=10, step=0.1, label="Oldpeak (ST depression during exercise vs. rest, mm): 0 = none, 0.5 = mild, 2+ = marked; 1 mm or more is abnormal | ⁧انخفاض مقطع ST⁩")
-                sl = gr.Dropdown(ST_SLOPE, value=None, label="ST slope (peak exercise) | ⁧ميل مقطع ST⁩ *", info="Required | ⁧مطلوب⁩")
+                sl = gr.Dropdown(ST_SLOPE, value=None, label="ST slope (shape of the ST segment on the ECG during exercise) | ⁧ميل مقطع ST⁩ *", info="Required | ⁧مطلوب⁩")
         gr.Markdown("<span style='color:#ff4b4b'>*</span> Required field | ⁧حقل مطلوب⁩")
         btn = gr.Button("Predict | ⁧تنبؤ⁩", variant="primary", size="md", elem_id="ek-predict")
 
