@@ -1,3 +1,4 @@
+streamlit
 scipy==1.16.3
 joblib==1.6.0
 threadpoolctl==3.8.0
