@@ -40,17 +40,16 @@ def raw_group(col):
     return col
 
 
-# Each choice: "English | Arabic". The explanation text uses only the English part.
-CHEST_PAIN = [("Typical angina | ⁧ذبحة صدرية نموذجية⁩", 1),
-              ("Atypical angina | ⁧ذبحة صدرية غير نموذجية⁩", 2),
-              ("Non-anginal pain | ⁧ألم غير ذبحي⁩", 3),
-              ("Asymptomatic | ⁧بدون أعراض⁩", 4)]
-REST_ECG = [("Normal | ⁧طبيعي⁩", 0),
-            ("ST-T wave abnormality | ⁧خلل موجة ST-T⁩", 1),
-            ("Left ventricular hypertrophy | ⁧تضخم البطين الأيسر⁩", 2)]
-ST_SLOPE = [("Upsloping | ⁧صاعد⁩", 1), ("Flat | ⁧مستوٍ⁩", 2), ("Downsloping | ⁧هابط⁩", 3)]
-YES_NO = [("No | ⁧لا⁩", 0), ("Yes | ⁧نعم⁩", 1)]
-SEX = [("Female | ⁧أنثى⁩", 0), ("Male | ⁧ذكر⁩", 1)]
+CHEST_PAIN = [("Typical angina", 1),
+              ("Atypical angina", 2),
+              ("Non-anginal pain", 3),
+              ("Asymptomatic", 4)]
+REST_ECG = [("Normal", 0),
+            ("ST-T wave abnormality", 1),
+            ("Left ventricular hypertrophy", 2)]
+ST_SLOPE = [("Upsloping", 1), ("Flat", 2), ("Downsloping", 3)]
+YES_NO = [("No", 0), ("Yes", 1)]
+SEX = [("Female", 0), ("Male", 1)]
 
 AGE_MIN, AGE_MAX = B.get("age_range", (28, 77))   # ages of the training patients (20–80 for the age-extended model)
 
@@ -288,7 +287,7 @@ def pick(label, options, key):
     if st.session_state.get(key) not in values:
         st.session_state[key] = None
     return st.selectbox(label, values, index=None, format_func=lambda v: names[v], key=key,
-                        placeholder="Choose an option | ⁧اختر خيارًا⁩")
+                        placeholder="Choose an option")
 
 
 # ---------- page ----------
@@ -298,21 +297,21 @@ st.markdown("Hybrid of **Extra Trees** and a **Kolmogorov–Arnold Network**. "
 
 c1, c2 = st.columns(2)
 with c1:
-    age = st.number_input("Age (years) | ⁧العمر⁩", min_value=1, max_value=150, key="age", step=1)
-    sex = pick("Sex | ⁧الجنس⁩ :red[*]", SEX, "sex")
-    cp = pick("Chest pain type (asymptomatic = no chest pain) | ⁧نوع ألم الصدر⁩ :red[*]", CHEST_PAIN, "cp")
-    bp = st.number_input("Resting blood pressure (mm Hg) | ⁧ضغط الدم⁩", 0.0, 300.0, key="bp")
-    chol = st.number_input("Serum cholesterol (mg/dl), below 200 is normal; enter 0 if not measured | ⁧الكوليسترول⁩", 0.0, 1000.0, key="chol")
-    fbs = pick("Fasting blood sugar > 120 mg/dl | ⁧سكر الدم الصائم⁩ :red[*]", YES_NO, "fbs")
+    age = st.number_input("Age (years)", min_value=1, max_value=150, key="age", step=1)
+    sex = pick("Sex :red[*]", SEX, "sex")
+    cp = pick("Chest pain type (asymptomatic = no chest pain) :red[*]", CHEST_PAIN, "cp")
+    bp = st.number_input("Resting blood pressure (mm Hg)", 0.0, 300.0, key="bp")
+    chol = st.number_input("Serum cholesterol (mg/dl), below 200 is normal; enter 0 if not measured", 0.0, 1000.0, key="chol")
+    fbs = pick("Fasting blood sugar > 120 mg/dl :red[*]", YES_NO, "fbs")
 with c2:
-    ecg = pick("Resting ECG | ⁧تخطيط القلب⁩ :red[*]", REST_ECG, "ecg")
-    hr = st.number_input("Maximum heart rate achieved (bpm), normal from 60 to 202 | ⁧أقصى نبض للقلب⁩", 30.0, 250.0, key="hr")
-    ang = pick("Exercise-induced angina | ⁧ذبحة مع المجهود⁩ :red[*]", YES_NO, "ang")
-    op = st.number_input("Oldpeak (ST depression during exercise vs. rest, mm): 0 = none, 0.5 = mild, 2+ = marked; 1 mm or more is abnormal | ⁧انخفاض مقطع ST⁩", -5.0, 10.0, step=0.1, key="op")
-    sl = pick("ST slope (shape of the ST segment on the ECG during exercise) | ⁧ميل مقطع ST⁩ :red[*]", ST_SLOPE, "sl")
-st.caption(":red[*] Required field | ⁧حقل مطلوب⁩")
+    ecg = pick("Resting ECG :red[*]", REST_ECG, "ecg")
+    hr = st.number_input("Maximum heart rate achieved (bpm), normal from 60 to 202", 30.0, 250.0, key="hr")
+    ang = pick("Exercise-induced angina :red[*]", YES_NO, "ang")
+    op = st.number_input("Oldpeak (ST depression during exercise vs. rest, mm): 0 = none, 0.5 = mild, 2+ = marked; 1 mm or more is abnormal", -5.0, 10.0, step=0.1, key="op")
+    sl = pick("ST slope (shape of the ST segment on the ECG during exercise) :red[*]", ST_SLOPE, "sl")
+st.caption(":red[*] Required field")
 
-predict_clicked = st.button("Predict | ⁧تنبؤ⁩", type="primary")
+predict_clicked = st.button("Predict", type="primary")
 missing = [name for key, name in REQUIRED.items() if st.session_state.get(key) is None]
 if predict_clicked and missing:
     st.error("Please fill in all required fields (marked *). Missing: " + ", ".join(missing) + ".")

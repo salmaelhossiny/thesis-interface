@@ -42,17 +42,16 @@ def raw_group(col):
     return col
 
 
-# Each choice: "English | Arabic". The explanation text uses only the English part.
-CHEST_PAIN = [("Typical angina | ⁧ذبحة صدرية نموذجية⁩", 1),
-              ("Atypical angina | ⁧ذبحة صدرية غير نموذجية⁩", 2),
-              ("Non-anginal pain | ⁧ألم غير ذبحي⁩", 3),
-              ("Asymptomatic | ⁧بدون أعراض⁩", 4)]
-REST_ECG = [("Normal | ⁧طبيعي⁩", 0),
-            ("ST-T wave abnormality | ⁧خلل موجة ST-T⁩", 1),
-            ("Left ventricular hypertrophy | ⁧تضخم البطين الأيسر⁩", 2)]
-ST_SLOPE = [("Upsloping | ⁧صاعد⁩", 1), ("Flat | ⁧مستوٍ⁩", 2), ("Downsloping | ⁧هابط⁩", 3)]
-YES_NO = [("No | ⁧لا⁩", 0), ("Yes | ⁧نعم⁩", 1)]
-SEX = [("Female | ⁧أنثى⁩", 0), ("Male | ⁧ذكر⁩", 1)]
+CHEST_PAIN = [("Typical angina", 1),
+              ("Atypical angina", 2),
+              ("Non-anginal pain", 3),
+              ("Asymptomatic", 4)]
+REST_ECG = [("Normal", 0),
+            ("ST-T wave abnormality", 1),
+            ("Left ventricular hypertrophy", 2)]
+ST_SLOPE = [("Upsloping", 1), ("Flat", 2), ("Downsloping", 3)]
+YES_NO = [("No", 0), ("Yes", 1)]
+SEX = [("Female", 0), ("Male", 1)]
 AGE_MIN, AGE_MAX = B.get("age_range", (28, 77))   # ages of the training patients (20–80 for the age-extended model)
 DISCLAIMER = "Research prototype for a bachelor thesis."
 
@@ -359,21 +358,21 @@ def build_demo():
                     "Enter a patient's data and press **Predict** to estimate their heart disease risk.")
         with gr.Row():
             with gr.Column():
-                age = gr.Number(value=54, minimum=1, maximum=150, step=1, precision=0, label="Age (years) | ⁧العمر⁩")
-                sex = gr.Dropdown(SEX, value=None, label="Sex | ⁧الجنس⁩ *", info="Required | ⁧مطلوب⁩")
-                cp = gr.Dropdown(CHEST_PAIN, value=None, label="Chest pain type (asymptomatic = no chest pain) | ⁧نوع ألم الصدر⁩ *", info="Required | ⁧مطلوب⁩")
-                bp = gr.Number(value=130.0, minimum=0, maximum=300, label="Resting blood pressure (mm Hg) | ⁧ضغط الدم⁩")
+                age = gr.Number(value=54, minimum=1, maximum=150, step=1, precision=0, label="Age (years)")
+                sex = gr.Dropdown(SEX, value=None, label="Sex *", info="Required")
+                cp = gr.Dropdown(CHEST_PAIN, value=None, label="Chest pain type (asymptomatic = no chest pain) *", info="Required")
+                bp = gr.Number(value=130.0, minimum=0, maximum=300, label="Resting blood pressure (mm Hg)")
                 chol = gr.Number(value=240.0, minimum=0, maximum=1000,
-                                 label="Serum cholesterol (mg/dl), below 200 is normal; enter 0 if not measured | ⁧الكوليسترول⁩")
-                fbs = gr.Dropdown(YES_NO, value=None, label="Fasting blood sugar > 120 mg/dl | ⁧سكر الدم الصائم⁩ *", info="Required | ⁧مطلوب⁩")
+                                 label="Serum cholesterol (mg/dl), below 200 is normal; enter 0 if not measured")
+                fbs = gr.Dropdown(YES_NO, value=None, label="Fasting blood sugar > 120 mg/dl *", info="Required")
             with gr.Column():
-                ecg = gr.Dropdown(REST_ECG, value=None, label="Resting ECG | ⁧تخطيط القلب⁩ *", info="Required | ⁧مطلوب⁩")
-                hr = gr.Number(value=140.0, minimum=30, maximum=250, label="Maximum heart rate achieved (bpm), normal from 60 to 202 | ⁧أقصى نبض للقلب⁩")
-                ang = gr.Dropdown(YES_NO, value=None, label="Exercise-induced angina | ⁧ذبحة مع المجهود⁩ *", info="Required | ⁧مطلوب⁩")
-                op = gr.Number(value=1.0, minimum=-5, maximum=10, step=0.1, label="Oldpeak (ST depression during exercise vs. rest, mm): 0 = none, 0.5 = mild, 2+ = marked; 1 mm or more is abnormal | ⁧انخفاض مقطع ST⁩")
-                sl = gr.Dropdown(ST_SLOPE, value=None, label="ST slope (shape of the ST segment on the ECG during exercise) | ⁧ميل مقطع ST⁩ *", info="Required | ⁧مطلوب⁩")
-        gr.Markdown("<span style='color:#ff4b4b'>*</span> Required field | ⁧حقل مطلوب⁩")
-        btn = gr.Button("Predict | ⁧تنبؤ⁩", variant="primary", size="md", elem_id="ek-predict")
+                ecg = gr.Dropdown(REST_ECG, value=None, label="Resting ECG *", info="Required")
+                hr = gr.Number(value=140.0, minimum=30, maximum=250, label="Maximum heart rate achieved (bpm), normal from 60 to 202")
+                ang = gr.Dropdown(YES_NO, value=None, label="Exercise-induced angina *", info="Required")
+                op = gr.Number(value=1.0, minimum=-5, maximum=10, step=0.1, label="Oldpeak (ST depression during exercise vs. rest, mm): 0 = none, 0.5 = mild, 2+ = marked; 1 mm or more is abnormal")
+                sl = gr.Dropdown(ST_SLOPE, value=None, label="ST slope (shape of the ST segment on the ECG during exercise) *", info="Required")
+        gr.Markdown("<span style='color:#ff4b4b'>*</span> Required field")
+        btn = gr.Button("Predict", variant="primary", size="md", elem_id="ek-predict")
 
         result = gr.HTML()
         details = gr.Markdown()
