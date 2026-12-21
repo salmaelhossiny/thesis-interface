@@ -309,7 +309,7 @@ with c2:
     hr = st.number_input("Maximum heart rate achieved (bpm), normal from 60 to 202 | ⁧أقصى نبض للقلب⁩", 30.0, 250.0, key="hr")
     ang = pick("Exercise-induced angina | ⁧ذبحة مع المجهود⁩ :red[*]", YES_NO, "ang")
     op = st.number_input("Oldpeak (ST depression during exercise vs. rest, mm): 0 = none, 0.5 = mild, 2+ = marked; 1 mm or more is abnormal | ⁧انخفاض مقطع ST⁩", -5.0, 10.0, step=0.1, key="op")
-    sl = pick("ST slope (peak exercise) | ⁧ميل مقطع ST⁩ :red[*]", ST_SLOPE, "sl")
+    sl = pick("ST slope (shape of the ST segment on the ECG during exercise) | ⁧ميل مقطع ST⁩ :red[*]", ST_SLOPE, "sl")
 st.caption(":red[*] Required field | ⁧حقل مطلوب⁩")
 
 predict_clicked = st.button("Predict | ⁧تنبؤ⁩", type="primary")
