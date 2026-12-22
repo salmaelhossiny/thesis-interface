@@ -9,6 +9,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import streamlit as st
+import screening as SCR
 
 st.set_page_config(page_title="ET-KAN heart disease risk", layout="wide")
 
@@ -264,14 +265,14 @@ def details_markdown(p, positive, checks, tbl, values):
     return "\n".join(md)
 
 
-def contribution_chart(tbl):
+def contribution_chart(tbl, title="Why? KAN feature contributions compared with an average patient"):
     fig, ax = plt.subplots(figsize=(7, 4.2))
     t = tbl.iloc[::-1]
     ax.barh(t["Feature"], t["Contribution to log-odds"],
             color=["#d62728" if v > 0 else "#1f77b4" for v in t["Contribution to log-odds"]])
     ax.axvline(0, color="k", lw=0.7)
     ax.set_xlabel("contribution to log-odds (red raises risk, blue lowers it)")
-    ax.set_title("Why? KAN feature contributions compared with an average patient")
+    ax.set_title(title)
     fig.tight_layout()
     return fig
 
@@ -293,60 +294,130 @@ def pick(label, options, key):
 # ---------- page ----------
 st.title("ET-KAN: heart disease risk prediction")
 st.markdown("Hybrid of **Extra Trees** and a **Kolmogorov–Arnold Network**. "
-            "Enter a patient's data and press **Predict** to estimate their heart disease risk.")
+            "Choose a mode, enter the data and press **Predict** to estimate the heart disease risk.")
+CLINICAL, SCREENING = "Clinical mode: I have exercise stress test results", "Screening mode: no medical tests (age, smoking, BMI, health questions)"
+MODE = st.radio("Mode", [CLINICAL, SCREENING] if SCR.AVAILABLE else [CLINICAL], key="mode")
 
-c1, c2 = st.columns(2)
-with c1:
-    age = st.number_input("Age (years)", min_value=1, max_value=150, key="age", step=1)
-    sex = pick("Sex :red[*]", SEX, "sex")
-    cp = pick("Chest pain type (asymptomatic = no chest pain) :red[*]", CHEST_PAIN, "cp")
-    bp = st.number_input("Resting blood pressure (mm Hg)", 0.0, 300.0, key="bp")
-    chol = st.number_input("Serum cholesterol (mg/dl), below 200 is normal; enter 0 if not measured", 0.0, 1000.0, key="chol")
-    fbs = pick("Fasting blood sugar > 120 mg/dl :red[*]", YES_NO, "fbs")
-with c2:
-    ecg = pick("Resting ECG :red[*]", REST_ECG, "ecg")
-    hr = st.number_input("Maximum heart rate achieved (bpm), normal from 60 to 202", 30.0, 250.0, key="hr")
-    ang = pick("Exercise-induced angina :red[*]", YES_NO, "ang")
-    op = st.number_input("Oldpeak (ST depression during exercise vs. rest, mm): 0 = none, 0.5 = mild, 2+ = marked; 1 mm or more is abnormal", -5.0, 10.0, step=0.1, key="op")
-    sl = pick("ST slope (shape of the ST segment on the ECG during exercise) :red[*]", ST_SLOPE, "sl")
-st.caption(":red[*] Required field")
 
-predict_clicked = st.button("Predict", type="primary")
-missing = [name for key, name in REQUIRED.items() if st.session_state.get(key) is None]
-if predict_clicked and missing:
-    st.error("Please fill in all required fields (marked *). Missing: " + ", ".join(missing) + ".")
-elif predict_clicked:
-    model_age = min(max(age, AGE_MIN), AGE_MAX)
-    p_model, p_et, p_kan, tbl, values, z = predict(model_age, sex, cp, bp, chol, fbs, ecg, hr, ang, op, sl)
-    p, tbl = age_extrapolate(p_model, tbl, age, model_age)          # only changes ages outside 28–77
-    positive = p >= CFG["tau"]
-    checks = reliability_checks(age, model_age, values, z)
-    values = {**values, "age": float(age)}                             # the explanation shows the entered age
+def clinical_page():
 
-    st.divider()
-    # 1. the verdict first
-    if positive:
-        mf = main_factor(tbl, values)
-        st.error("### Heart disease predicted" + (
-            f"\n**Main contributing factor: {mf[0]}: {mf[1]}** ({mf[2]:.0%} of the factors that raised the risk)"
-            if mf else ""))
-    else:
-        st.success("### No heart disease predicted")
-    # 2. the percentage
-    r1, r2 = st.columns([1, 2])
-    with r1:
-        st.metric("Heart disease risk", f"{p:.1%}")
-        st.progress(min(max(p, 0.0), 1.0))
-    with r2:
-        st.markdown(f"- ET-KAN risk probability: **{p:.1%}** (decision threshold τ = {CFG['tau']})\n"
-                    f"- Extra Trees part: {p_et:.1%} | KAN part: {p_kan:.1%} | fusion weight w = {CFG['w']}")
-    # 3. the confidence score and, for heart disease, the explanation
-    st.markdown(details_markdown(p, positive, checks, tbl, values), unsafe_allow_html=True)
+    c1, c2 = st.columns(2)
+    with c1:
+        age = st.number_input("Age (years)", min_value=1, max_value=150, key="age", step=1)
+        sex = pick("Sex :red[*]", SEX, "sex")
+        cp = pick("Chest pain type (asymptomatic = no chest pain) :red[*]", CHEST_PAIN, "cp")
+        bp = st.number_input("Resting blood pressure (mm Hg)", 0.0, 300.0, key="bp")
+        chol = st.number_input("Serum cholesterol (mg/dl), below 200 is normal; enter 0 if not measured", 0.0, 1000.0, key="chol")
+        fbs = pick("Fasting blood sugar > 120 mg/dl :red[*]", YES_NO, "fbs")
+    with c2:
+        ecg = pick("Resting ECG :red[*]", REST_ECG, "ecg")
+        hr = st.number_input("Maximum heart rate achieved (bpm), normal from 60 to 202", 30.0, 250.0, key="hr")
+        ang = pick("Exercise-induced angina :red[*]", YES_NO, "ang")
+        op = st.number_input("Oldpeak (ST depression during exercise vs. rest, mm): 0 = none, 0.5 = mild, 2+ = marked; 1 mm or more is abnormal", -5.0, 10.0, step=0.1, key="op")
+        sl = pick("ST slope (shape of the ST segment on the ECG during exercise) :red[*]", ST_SLOPE, "sl")
+    st.caption(":red[*] Required field")
 
-    e1, e2 = st.columns(2)
-    with e1:
-        st.pyplot(contribution_chart(tbl))
-    with e2:
-        st.markdown("**Feature contributions (KAN)**")
-        st.dataframe(tbl, hide_index=True, width="stretch")
+    predict_clicked = st.button("Predict", type="primary")
+    missing = [name for key, name in REQUIRED.items() if st.session_state.get(key) is None]
+    if predict_clicked and missing:
+        st.error("Please fill in all required fields (marked *). Missing: " + ", ".join(missing) + ".")
+    elif predict_clicked:
+        model_age = min(max(age, AGE_MIN), AGE_MAX)
+        p_model, p_et, p_kan, tbl, values, z = predict(model_age, sex, cp, bp, chol, fbs, ecg, hr, ang, op, sl)
+        p, tbl = age_extrapolate(p_model, tbl, age, model_age)          # only changes ages outside 28–77
+        positive = p >= CFG["tau"]
+        checks = reliability_checks(age, model_age, values, z)
+        values = {**values, "age": float(age)}                             # the explanation shows the entered age
 
+        st.divider()
+        # 1. the verdict first
+        if positive:
+            mf = main_factor(tbl, values)
+            st.error("### Heart disease predicted" + (
+                f"\n**Main contributing factor: {mf[0]}: {mf[1]}** ({mf[2]:.0%} of the factors that raised the risk)"
+                if mf else ""))
+        else:
+            st.success("### No heart disease predicted")
+        # 2. the percentage
+        r1, r2 = st.columns([1, 2])
+        with r1:
+            st.metric("Heart disease risk", f"{p:.1%}")
+            st.progress(min(max(p, 0.0), 1.0))
+        with r2:
+            st.markdown(f"- ET-KAN risk probability: **{p:.1%}** (decision threshold τ = {CFG['tau']})\n"
+                        f"- Extra Trees part: {p_et:.1%} | KAN part: {p_kan:.1%} | fusion weight w = {CFG['w']}")
+        # 3. the confidence score and, for heart disease, the explanation
+        st.markdown(details_markdown(p, positive, checks, tbl, values), unsafe_allow_html=True)
+
+        e1, e2 = st.columns(2)
+        with e1:
+            st.pyplot(contribution_chart(tbl))
+        with e2:
+            st.markdown("**Feature contributions (KAN)**")
+            st.dataframe(tbl, hide_index=True, width="stretch")
+
+
+def screening_page():
+    S = load_screening()
+    st.markdown("For adults without test results. The model was trained on the answers of 286,130 US adults "
+                "(CDC BRFSS 2022 survey).")
+    for k, _, _ in SCR.QUESTIONS:
+        st.session_state.setdefault("s_" + k, None)
+    st.session_state.setdefault("s_age", 50)
+    st.session_state.setdefault("s_h", 170.0)
+    st.session_state.setdefault("s_w", 75.0)
+    c1, c2 = st.columns(2)
+    with c1:
+        age = st.number_input("Age (years)", min_value=1, max_value=150, step=1, key="s_age")
+        h = st.number_input("Height (cm)", 100.0, 230.0, key="s_h")
+        wkg = st.number_input("Weight (kg)", 25.0, 300.0, key="s_w")
+        bmi = SCR.bmi_from(h, wkg)
+        st.caption(f"Body mass index (BMI): **{bmi:.1f} kg/m²** (18.5–24.9 is normal)")
+    for col, qs in ((c1, SCR.QUESTIONS[:3]), (c2, SCR.QUESTIONS[3:])):
+        with col:
+            for k, q, opts in qs:
+                pick(q + " :red[*]", opts, "s_" + k)
+    st.caption(":red[*] Required field")
+    if st.button("Predict", type="primary", key="s_predict"):
+        missing = [SCR.REQUIRED[k] for k, _, _ in SCR.QUESTIONS if st.session_state.get("s_" + k) is None]
+        if missing:
+            st.error("Please fill in all required fields (marked *). Missing: " + ", ".join(missing) + ".")
+            return
+        answers = {k: st.session_state["s_" + k] for k, _, _ in SCR.QUESTIONS}
+        p, p_et, p_kan, tbl, values = SCR.predict(S, age, bmi, answers)
+        tau = S["cfg"]["tau"]
+        positive = p >= tau
+        st.divider()
+        if positive:
+            mf = SCR.main_factor(tbl)
+            st.error("### High risk of heart disease" + (
+                f"\n**Main contributing factor: {mf[1]}: {SCR.describe(mf[0], values)[0]}** "
+                f"({mf[2]:.0%} of the factors that raised the risk)" if mf else ""))
+        else:
+            st.success("### Low risk of heart disease")
+        r1, r2 = st.columns([1, 2])
+        with r1:
+            st.metric("Heart disease risk", f"{p:.1%}")
+            st.progress(min(max(p, 0.0), 1.0))
+        with r2:
+            st.markdown(f"- ET-KAN risk probability: **{p:.1%}** (decision threshold τ = {tau}; "
+                        f"average adult in the survey: {S['prevalence']:.1%})\n"
+                        f"- Extra Trees part: {p_et:.1%} | KAN part: {p_kan:.1%} | fusion weight w = {S['cfg']['w']}")
+        st.markdown(SCR.details_markdown(S, p, positive, tbl, values))
+        e1, e2 = st.columns(2)
+        with e1:
+            st.pyplot(contribution_chart(tbl, "Why? KAN contributions compared with an average adult"))
+        with e2:
+            st.markdown("**Answer contributions (KAN)**")
+            st.dataframe(tbl.drop(columns="key"), hide_index=True, width="stretch")
+
+
+@st.cache_resource
+def load_screening():
+    return SCR.load()
+
+
+if MODE == CLINICAL:
+    clinical_page()
+else:
+    screening_page()

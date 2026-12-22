@@ -9,6 +9,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import gradio as gr
+import screening as SCR
 
 # ZeroGPU Spaces require at least one @spaces.GPU function; this placeholder is never called,
 # so every prediction runs on CPU and uses no GPU quota. Ignored when `spaces` is not installed.
@@ -238,14 +239,14 @@ def details_markdown(p, positive, checks, tbl, values):
     return "\n".join(md)
 
 
-def contribution_chart(tbl):
+def contribution_chart(tbl, title="Why? KAN feature contributions compared with an average patient"):
     fig, ax = plt.subplots(figsize=(7, 4.2))
     t = tbl.iloc[::-1]
     ax.barh(t["Feature"], t["Contribution to log-odds"],
             color=["#d62728" if v > 0 else "#1f77b4" for v in t["Contribution to log-odds"]])
     ax.axvline(0, color="k", lw=0.7)
     ax.set_xlabel("contribution to log-odds (red raises risk, blue lowers it)")
-    ax.set_title("Why? KAN feature contributions compared with an average patient")
+    ax.set_title(title)
     fig.tight_layout()
     return fig
 
@@ -319,11 +320,56 @@ def predict(age, sex, chest_pain, resting_bp, cholesterol, fbs, rest_ecg, max_hr
     return html, details, fig, tbl, gr.update(visible=True)
 
 
+# ---------- screening mode (second ET-KAN, trained on the CDC BRFSS 2022 survey, Part L) ----------
+S = SCR.load() if SCR.AVAILABLE else None
+
+
+def screening_result_html(p, p_et, p_kan, positive, mf, values):
+    pct, bar, tau = f"{p:.1%}", max(0.0, min(1.0, p)) * 100, S["cfg"]["tau"]
+    if positive:
+        sub = (f"<div class='ek-sub'>Main contributing factor: <b>{mf[1]}: {SCR.describe(mf[0], values)[0]}</b> "
+               f"({mf[2]:.0%} of the factors that raised the risk)</div>" if mf else "")
+        box = f"<div class='ek-box ek-bad'>High risk of heart disease{sub}</div>"
+    else:
+        box = "<div class='ek-box ek-good'>Low risk of heart disease</div>"
+    return f"""
+<hr class='ek-hr'>
+{box}
+<div class='ek-row'>
+  <div class='ek-left'>
+    <div class='ek-label'>Heart disease risk</div>
+    <div class='ek-pct'>{pct}</div>
+    <div class='ek-track'><div class='ek-fill' style='width:{bar:.1f}%'></div></div>
+  </div>
+  <div class='ek-right'>
+    <ul class='ek-list'>
+      <li>ET-KAN risk probability: <b>{pct}</b> (decision threshold τ = {tau}; average adult in the survey: {S['prevalence']:.1%})</li>
+      <li>Extra Trees part: {p_et:.1%} | KAN part: {p_kan:.1%} | fusion weight w = {S['cfg']['w']}</li>
+    </ul>
+  </div>
+</div>"""
+
+
+def predict_screening(age, height, weight, *answers):
+    keys = [k for k, _, _ in SCR.QUESTIONS]
+    missing = [SCR.REQUIRED[k] for k, a in zip(keys, answers) if a is None or a == ""]
+    if missing:
+        raise gr.Error("Please fill in all required fields (marked *). Missing: " + ", ".join(missing) + ".")
+    age = min(150.0, max(1.0, float(age if age is not None else 50)))
+    bmi = SCR.bmi_from(height or 170, weight or 75)
+    p, p_et, p_kan, tbl, values = SCR.predict(S, age, bmi, dict(zip(keys, [int(a) for a in answers])))
+    positive = p >= S["cfg"]["tau"]
+    html = screening_result_html(p, p_et, p_kan, positive, SCR.main_factor(tbl) if positive else None, values)
+    md = f"BMI: **{bmi:.1f} kg/m²**\n\n" + SCR.details_markdown(S, p, positive, tbl, values)
+    fig = contribution_chart(tbl, "Why? KAN contributions compared with an average adult")
+    return html, md, fig, tbl.drop(columns="key"), gr.update(visible=True)
+
+
 # ---------- look of the Streamlit app ----------
 CSS = """
 .gradio-container {max-width: 1200px !important; margin: auto !important;}
 #ek-title h1 {font-size: 2.75rem; font-weight: 700; margin-bottom: .2rem;}
-#ek-predict {max-width: 110px;}
+#ek-predict, #ek-predict-s {max-width: 110px;}
 .ek-hr {border: none; border-top: 1px solid rgba(49,51,63,.2); margin: 1rem 0 1.2rem;}
 .ek-row {display: flex; gap: 2rem; flex-wrap: wrap;}
 .ek-left {flex: 1 1 240px;}
@@ -355,38 +401,68 @@ def build_demo():
     with gr.Blocks(title="ET-KAN heart disease risk") as demo:
         gr.Markdown("# ET-KAN: heart disease risk prediction", elem_id="ek-title")
         gr.Markdown("Hybrid of **Extra Trees** and a **Kolmogorov–Arnold Network**. "
-                    "Enter a patient's data and press **Predict** to estimate their heart disease risk.")
-        with gr.Row():
-            with gr.Column():
-                age = gr.Number(value=54, minimum=1, maximum=150, step=1, precision=0, label="Age (years)")
-                sex = gr.Dropdown(SEX, value=None, label="Sex *", info="Required")
-                cp = gr.Dropdown(CHEST_PAIN, value=None, label="Chest pain type (asymptomatic = no chest pain) *", info="Required")
-                bp = gr.Number(value=130.0, minimum=0, maximum=300, label="Resting blood pressure (mm Hg)")
-                chol = gr.Number(value=240.0, minimum=0, maximum=1000,
-                                 label="Serum cholesterol (mg/dl), below 200 is normal; enter 0 if not measured")
-                fbs = gr.Dropdown(YES_NO, value=None, label="Fasting blood sugar > 120 mg/dl *", info="Required")
-            with gr.Column():
-                ecg = gr.Dropdown(REST_ECG, value=None, label="Resting ECG *", info="Required")
-                hr = gr.Number(value=140.0, minimum=30, maximum=250, label="Maximum heart rate achieved (bpm), normal from 60 to 202")
-                ang = gr.Dropdown(YES_NO, value=None, label="Exercise-induced angina *", info="Required")
-                op = gr.Number(value=1.0, minimum=-5, maximum=10, step=0.1, label="Oldpeak (ST depression during exercise vs. rest, mm): 0 = none, 0.5 = mild, 2+ = marked; 1 mm or more is abnormal")
-                sl = gr.Dropdown(ST_SLOPE, value=None, label="ST slope (shape of the ST segment on the ECG during exercise) *", info="Required")
-        gr.Markdown("<span style='color:#ff4b4b'>*</span> Required field")
-        btn = gr.Button("Predict", variant="primary", size="md", elem_id="ek-predict")
+                    "Choose a mode, enter the data and press **Predict** to estimate the heart disease risk.")
+        with gr.Tabs():
+            with gr.Tab("Clinical mode: I have exercise stress test results"):
+                with gr.Row():
+                    with gr.Column():
+                        age = gr.Number(value=54, minimum=1, maximum=150, step=1, precision=0, label="Age (years)")
+                        sex = gr.Dropdown(SEX, value=None, label="Sex *", info="Required")
+                        cp = gr.Dropdown(CHEST_PAIN, value=None, label="Chest pain type (asymptomatic = no chest pain) *", info="Required")
+                        bp = gr.Number(value=130.0, minimum=0, maximum=300, label="Resting blood pressure (mm Hg)")
+                        chol = gr.Number(value=240.0, minimum=0, maximum=1000,
+                                         label="Serum cholesterol (mg/dl), below 200 is normal; enter 0 if not measured")
+                        fbs = gr.Dropdown(YES_NO, value=None, label="Fasting blood sugar > 120 mg/dl *", info="Required")
+                    with gr.Column():
+                        ecg = gr.Dropdown(REST_ECG, value=None, label="Resting ECG *", info="Required")
+                        hr = gr.Number(value=140.0, minimum=30, maximum=250, label="Maximum heart rate achieved (bpm), normal from 60 to 202")
+                        ang = gr.Dropdown(YES_NO, value=None, label="Exercise-induced angina *", info="Required")
+                        op = gr.Number(value=1.0, minimum=-5, maximum=10, step=0.1, label="Oldpeak (ST depression during exercise vs. rest, mm): 0 = none, 0.5 = mild, 2+ = marked; 1 mm or more is abnormal")
+                        sl = gr.Dropdown(ST_SLOPE, value=None, label="ST slope (shape of the ST segment on the ECG during exercise) *", info="Required")
+                gr.Markdown("<span style='color:#ff4b4b'>*</span> Required field")
+                btn = gr.Button("Predict", variant="primary", size="md", elem_id="ek-predict")
 
-        result = gr.HTML()
-        details = gr.Markdown()
-        with gr.Row(visible=False) as explain:
-            with gr.Column():
-                plot = gr.Plot(show_label=False)
-            with gr.Column():
-                gr.Markdown("**Feature contributions (KAN)**")
-                tab = gr.Dataframe(show_label=False, interactive=False)
+                result = gr.HTML()
+                details = gr.Markdown()
+                with gr.Row(visible=False) as explain:
+                    with gr.Column():
+                        plot = gr.Plot(show_label=False)
+                    with gr.Column():
+                        gr.Markdown("**Feature contributions (KAN)**")
+                        tab = gr.Dataframe(show_label=False, interactive=False)
 
-        inputs = [age, sex, cp, bp, chol, fbs, ecg, hr, ang, op, sl]
-        btn.click(predict, inputs=inputs, outputs=[result, details, plot, tab, explain])
-        if B.get("examples"):
-            gr.Examples(examples=B["examples"], inputs=inputs, label="Example patients from the test set")
+                inputs = [age, sex, cp, bp, chol, fbs, ecg, hr, ang, op, sl]
+                btn.click(predict, inputs=inputs, outputs=[result, details, plot, tab, explain])
+                if B.get("examples"):
+                    gr.Examples(examples=B["examples"], inputs=inputs, label="Example patients from the test set")
+
+            if S is not None:
+                with gr.Tab("Screening mode: no medical tests"):
+                    gr.Markdown("For adults without test results. The model was trained on the answers of "
+                                "286,130 US adults (CDC BRFSS 2022 survey).")
+                    qs = {}
+                    with gr.Row():
+                        with gr.Column():
+                            s_age = gr.Number(value=50, minimum=1, maximum=150, step=1, precision=0, label="Age (years)")
+                            s_h = gr.Number(value=170.0, minimum=100, maximum=230, label="Height (cm)")
+                            s_w = gr.Number(value=75.0, minimum=25, maximum=300, label="Weight (kg)")
+                            for k, q, opts in SCR.QUESTIONS[:3]:
+                                qs[k] = gr.Dropdown(opts, value=None, label=q + " *", info="Required")
+                        with gr.Column():
+                            for k, q, opts in SCR.QUESTIONS[3:]:
+                                qs[k] = gr.Dropdown(opts, value=None, label=q + " *", info="Required")
+                    gr.Markdown("<span style='color:#ff4b4b'>*</span> Required field")
+                    s_btn = gr.Button("Predict", variant="primary", size="md", elem_id="ek-predict-s")
+                    s_result = gr.HTML()
+                    s_details = gr.Markdown()
+                    with gr.Row(visible=False) as s_explain:
+                        with gr.Column():
+                            s_plot = gr.Plot(show_label=False)
+                        with gr.Column():
+                            gr.Markdown("**Answer contributions (KAN)**")
+                            s_tab = gr.Dataframe(show_label=False, interactive=False)
+                    s_inputs = [s_age, s_h, s_w] + [qs[k] for k, _, _ in SCR.QUESTIONS]
+                    s_btn.click(predict_screening, inputs=s_inputs, outputs=[s_result, s_details, s_plot, s_tab, s_explain])
     return demo
 
 
