@@ -10,7 +10,11 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import gradio as gr
 import screening as SCR
-import compare as CMP                          # comparison with Ughakpoteni et al. (2026)
+try:
+    import compare as CMP                      # comparison with the base study (Ashraf et al., 2026)
+except ImportError:
+    class CMP:
+        AVAILABLE = False
 
 # ZeroGPU Spaces require at least one @spaces.GPU function; this placeholder is never called,
 # so every prediction runs on CPU and uses no GPU quota. Ignored when `spaces` is not installed.
@@ -318,7 +322,7 @@ def predict(age, sex, chest_pain, resting_bp, cholesterol, fbs, rest_ecg, max_hr
     html = result_html(p, p_et, p_kan, positive, checks, main_factor(tbl, values) if positive else None,
                        (model_age, p_model, age) if age != model_age else None)
     details = details_markdown(p, positive, checks, tbl, values)
-    return html, details, fig, tbl, gr.update(visible=True)
+    return (html, details, fig, tbl, gr.update(visible=True)) + compare_outputs(p, values)
 
 
 # ---------- screening mode (second ET-KAN, trained on the CDC BRFSS 2022 survey, Part L) ----------
@@ -366,50 +370,27 @@ def predict_screening(age, height, weight, *answers):
     return html, md, fig, tbl.drop(columns="key"), gr.update(visible=True)
 
 
-# ---------- comparison mode: ET-KAN vs CardioTransfer-X (Ughakpoteni et al., 2026) ----------
+# ---------- comparison with the base study (same 11 attributes) ----------
 C = CMP.load() if CMP.AVAILABLE else None
 
 
-def thesis_risk(age, sex, cp, bp, chol, fbs, ecg, hr, ang, op, sl):
-    """Risk of the thesis ET-KAN (same computation as the clinical mode)."""
-    age = min(150.0, max(1.0, float(age if age is not None else 54)))
-    model_age = float(min(max(age, AGE_MIN), AGE_MAX))
-    row = pd.DataFrame([{
-        "age": model_age, "sex": int(sex), "chest pain type": int(cp), "resting bp s": float(bp),
-        "cholesterol": float(chol), "fasting blood sugar": int(fbs), "resting ecg": int(ecg),
-        "max heart rate": float(hr), "exercise angina": int(ang), "oldpeak": float(op),
-        "ST slope": int(sl)}], columns=RAW_COLS)
-    z = PP.transform(row)
-    p = CFG["w"] * float(MODEL.et.predict_proba(z)[0, 1]) + (1 - CFG["w"]) * float(MODEL.kan.predict_proba(z)[0, 1])
-    tbl = pd.DataFrame({"Feature": ["age"], "Contribution to log-odds": [0.0]})
-    return age_extrapolate(p, tbl, age, model_age)[0]
-
-
-def predict_compare(age, sex, cp, bp, chol, fbs, ecg, hr, ang, op, sl, ca, thal):
-    required = {"Sex": sex, "Chest pain type": cp, "Fasting blood sugar": fbs, "Resting ECG": ecg,
-                "Exercise-induced angina": ang, "ST slope": sl, "Major vessels": ca, "Thallium test": thal}
-    missing = [n for n, v in required.items() if v is None or v == ""]
-    if missing:
-        raise gr.Error("Please fill in all required fields (marked *). Missing: " + ", ".join(missing) + ".")
-    age = float(age if age is not None else 54)
-    p_thesis = thesis_risk(age, sex, cp, bp, chol, fbs, ecg, hr, ang, op, sl)
-    p_paper, p_same = CMP.predict(C, age, sex, cp, bp, hr, ang, op, sl, ca, thal)
-    rows = [("Your ET-KAN (thesis model)", p_thesis, CFG["tau"], "11 clinical attributes"),
-            ("ET-KAN (same data as the paper)", p_same, C["etkan_same_data"]["tau"], "the paper's 10 attributes"),
-            ("CardioTransfer-X (paper's model)", p_paper, C["xgb_threshold"], "the paper's 10 attributes")]
-    agree = len({p >= t for _, p, t, _ in rows}) == 1
-    box = ("<div class='ek-box ek-good' style='font-size:1.2rem'>All three models agree.</div>" if agree else
-           "<div class='ek-box ek-bad' style='font-size:1.2rem'>The models disagree for this patient.</div>")
-    return ("<hr class='ek-hr'>" + box, CMP.chart(rows),
-            CMP.results_table(rows)[["Model", "Heart disease risk", "Prediction"]],
-            CMP.benchmark_table(C), gr.update(visible=True))
+def compare_outputs(p, values):
+    if C is None:
+        return "", None, None, gr.update(visible=False)
+    p_e, p_base = CMP.predict(C, values["age"], values["sex"], values["chest pain type"], values["resting bp s"],
+                         values["cholesterol"], values["fasting blood sugar"], values["resting ecg"],
+                         values["max heart rate"], values["exercise angina"], values["oldpeak"], values["ST slope"])
+    tau_e = C["cfg"]["tau"]
+    agree, text = CMP.summary(p_e, tau_e, p_base)
+    md = f"#### Comparison with {CMP.PAPER}\n\n{'✅' if agree else '⚠️'} {text}"
+    return md, CMP.chart(p_e, tau_e, p_base), CMP.benchmark_table(C), gr.update(visible=True)
 
 
 # ---------- look of the Streamlit app ----------
 CSS = """
 .gradio-container {max-width: 1200px !important; margin: auto !important;}
 #ek-title h1 {font-size: 2.75rem; font-weight: 700; margin-bottom: .2rem;}
-#ek-predict, #ek-predict-s, #ek-predict-c {max-width: 110px;}
+#ek-predict, #ek-predict-s {max-width: 110px;}
 .ek-hr {border: none; border-top: 1px solid rgba(49,51,63,.2); margin: 1rem 0 1.2rem;}
 .ek-row {display: flex; gap: 2rem; flex-wrap: wrap;}
 .ek-left {flex: 1 1 240px;}
@@ -471,8 +452,21 @@ def build_demo():
                         gr.Markdown("**Feature contributions (KAN)**")
                         tab = gr.Dataframe(show_label=False, interactive=False)
 
+                with gr.Column(visible=False) as cmp_out:
+                    cmp_md = gr.Markdown()
+                    with gr.Row():
+                        with gr.Column(scale=3):
+                            cmp_plot = gr.Plot(show_label=False)
+                        with gr.Column(scale=2):
+                            gr.Markdown(f"**{CMP.BENCH_TITLE}**" if C is not None else "")
+                            cmp_tab = gr.Dataframe(show_label=False, interactive=False)
+                    if C is not None:
+                        gr.Markdown(CMP.BENCH_NOTE)
+                        with gr.Accordion("About the base study's model", open=False):
+                            gr.Markdown(CMP.ABOUT)
+
                 inputs = [age, sex, cp, bp, chol, fbs, ecg, hr, ang, op, sl]
-                btn.click(predict, inputs=inputs, outputs=[result, details, plot, tab, explain])
+                btn.click(predict, inputs=inputs, outputs=[result, details, plot, tab, explain, cmp_md, cmp_plot, cmp_tab, cmp_out])
                 if B.get("examples"):
                     gr.Examples(examples=B["examples"], inputs=inputs, label="Example patients from the test set")
 
@@ -503,41 +497,6 @@ def build_demo():
                             s_tab = gr.Dataframe(show_label=False, interactive=False)
                     s_inputs = [s_age, s_h, s_w] + [qs[k] for k, _, _ in SCR.QUESTIONS]
                     s_btn.click(predict_screening, inputs=s_inputs, outputs=[s_result, s_details, s_plot, s_tab, s_explain])
-            if C is not None:
-                with gr.Tab("Comparison mode: ET-KAN vs the paper's model"):
-                    gr.Markdown(f"Compare the prediction of **ET-KAN** with the model of **{CMP.PAPER}** for the same patient.")
-                    with gr.Row():
-                        with gr.Column():
-                            c_age = gr.Number(value=54, minimum=1, maximum=150, step=1, precision=0, label="Age (years)")
-                            c_sex = gr.Dropdown(SEX, value=None, label="Sex *", info="Required")
-                            c_cp = gr.Dropdown(CHEST_PAIN, value=None, label="Chest pain type (asymptomatic = no chest pain) *", info="Required")
-                            c_bp = gr.Number(value=130.0, minimum=0, maximum=300, label="Resting blood pressure (mm Hg)")
-                            c_chol = gr.Number(value=240.0, minimum=0, maximum=1000, label="Serum cholesterol (mg/dl); enter 0 if not measured")
-                            c_fbs = gr.Dropdown(YES_NO, value=None, label="Fasting blood sugar > 120 mg/dl *", info="Required")
-                            c_ca = gr.Dropdown(CMP.CA, value=None, label=CMP.CA_LABEL + " *", info="Required (paper's model only)")
-                        with gr.Column():
-                            c_ecg = gr.Dropdown(REST_ECG, value=None, label="Resting ECG *", info="Required")
-                            c_hr = gr.Number(value=140.0, minimum=30, maximum=250, label="Maximum heart rate achieved (bpm)")
-                            c_ang = gr.Dropdown(YES_NO, value=None, label="Exercise-induced angina *", info="Required")
-                            c_op = gr.Number(value=1.0, minimum=-5, maximum=10, step=0.1, label="Oldpeak (ST depression during exercise vs. rest, mm)")
-                            c_sl = gr.Dropdown(ST_SLOPE, value=None, label="ST slope *", info="Required")
-                            c_thal = gr.Dropdown(CMP.THAL, value=None, label=CMP.THAL_LABEL + " *", info="Required (paper's model only)")
-                    gr.Markdown("<span style='color:#ff4b4b'>*</span> Required field")
-                    c_btn = gr.Button("Compare", variant="primary", size="md", elem_id="ek-predict-c")
-                    c_result = gr.HTML()
-                    with gr.Column(visible=False) as c_out:
-                        with gr.Row():
-                            with gr.Column(scale=3):
-                                c_plot = gr.Plot(show_label=False)
-                            with gr.Column(scale=2):
-                                c_tab = gr.Dataframe(show_label=False, interactive=False)
-                        gr.Markdown("#### Test performance on the paper's own data")
-                        c_bench = gr.Dataframe(show_label=False, interactive=False)
-                        gr.Markdown(CMP.BENCH_NOTE)
-                        with gr.Accordion("About the models", open=False):
-                            gr.Markdown(CMP.ABOUT)
-                    c_inputs = [c_age, c_sex, c_cp, c_bp, c_chol, c_fbs, c_ecg, c_hr, c_ang, c_op, c_sl, c_ca, c_thal]
-                    c_btn.click(predict_compare, inputs=c_inputs, outputs=[c_result, c_plot, c_tab, c_bench, c_out])
     return demo
 
 
