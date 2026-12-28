@@ -10,6 +10,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import streamlit as st
 import screening as SCR
+import compare as CMP                          # comparison with Ughakpoteni et al. (2026)
 
 st.set_page_config(page_title="ET-KAN heart disease risk", layout="wide")
 
@@ -296,7 +297,9 @@ st.title("ET-KAN: heart disease risk prediction")
 st.markdown("Hybrid of **Extra Trees** and a **Kolmogorov–Arnold Network**. "
             "Choose a mode, enter the data and press **Predict** to estimate the heart disease risk.")
 CLINICAL, SCREENING = "Clinical mode: I have exercise stress test results", "Screening mode: no medical tests (age, smoking, BMI, health questions)"
-MODE = st.radio("Mode", [CLINICAL, SCREENING] if SCR.AVAILABLE else [CLINICAL], key="mode")
+COMPARE = "Comparison mode: ET-KAN vs the paper's model (Ughakpoteni et al., 2026)"
+MODES = [CLINICAL] + ([SCREENING] if SCR.AVAILABLE else []) + ([COMPARE] if CMP.AVAILABLE else [])
+MODE = st.radio("Mode", MODES, key="mode")
 
 
 def clinical_page():
@@ -417,7 +420,66 @@ def load_screening():
     return SCR.load()
 
 
+@st.cache_resource
+def load_compare():
+    return CMP.load()
+
+
+def comparison_page():
+    C = load_compare()
+    st.markdown(f"Compare the prediction of **ET-KAN** with the model of **{CMP.PAPER}** for the same patient.")
+    defaults = {"c_age": 54, "c_bp": 130.0, "c_chol": 240.0, "c_hr": 140.0, "c_op": 1.0}
+    for k, v in defaults.items():
+        st.session_state.setdefault(k, v)
+    c1, c2 = st.columns(2)
+    with c1:
+        age = st.number_input("Age (years)", min_value=1, max_value=150, key="c_age", step=1)
+        sex = pick("Sex :red[*]", SEX, "c_sex")
+        cp = pick("Chest pain type (asymptomatic = no chest pain) :red[*]", CHEST_PAIN, "c_cp")
+        bp = st.number_input("Resting blood pressure (mm Hg)", 0.0, 300.0, key="c_bp")
+        chol = st.number_input("Serum cholesterol (mg/dl); enter 0 if not measured", 0.0, 1000.0, key="c_chol")
+        fbs = pick("Fasting blood sugar > 120 mg/dl :red[*]", YES_NO, "c_fbs")
+        ca = pick(CMP.CA_LABEL + " :red[*]", CMP.CA, "c_ca")
+    with c2:
+        ecg = pick("Resting ECG :red[*]", REST_ECG, "c_ecg")
+        hr = st.number_input("Maximum heart rate achieved (bpm)", 30.0, 250.0, key="c_hr")
+        ang = pick("Exercise-induced angina :red[*]", YES_NO, "c_ang")
+        op = st.number_input("Oldpeak (ST depression during exercise vs. rest, mm)", -5.0, 10.0, step=0.1, key="c_op")
+        sl = pick("ST slope :red[*]", ST_SLOPE, "c_sl")
+        thal = pick(CMP.THAL_LABEL + " :red[*]", CMP.THAL, "c_thal")
+    st.caption(":red[*] Required field. The last two attributes are needed only by the paper's model.")
+    if st.button("Compare", type="primary", key="c_predict"):
+        req = {"c_sex": "Sex", "c_cp": "Chest pain type", "c_fbs": "Fasting blood sugar", "c_ecg": "Resting ECG",
+               "c_ang": "Exercise-induced angina", "c_sl": "ST slope", "c_ca": "Major vessels", "c_thal": "Thallium test"}
+        missing = [n for k, n in req.items() if st.session_state.get(k) is None]
+        if missing:
+            st.error("Please fill in all required fields (marked *). Missing: " + ", ".join(missing) + ".")
+            return
+        model_age = min(max(age, AGE_MIN), AGE_MAX)
+        p_model, _, _, tbl, _, _ = predict(model_age, sex, cp, bp, chol, fbs, ecg, hr, ang, op, sl)
+        p_thesis, _ = age_extrapolate(p_model, tbl, age, model_age)
+        p_paper, p_same = CMP.predict(C, age, sex, cp, bp, hr, ang, op, sl, ca, thal)
+        rows = [("Your ET-KAN (thesis model)", p_thesis, CFG["tau"], "11 clinical attributes"),
+                ("ET-KAN (same data as the paper)", p_same, C["etkan_same_data"]["tau"], "the paper's 10 attributes"),
+                ("CardioTransfer-X (paper's model)", p_paper, C["xgb_threshold"], "the paper's 10 attributes")]
+        st.divider()
+        r1, r2 = st.columns([3, 2])
+        with r1:
+            st.pyplot(CMP.chart(rows))
+        with r2:
+            st.dataframe(CMP.results_table(rows)[["Model", "Heart disease risk", "Prediction"]], hide_index=True, width="stretch")
+        agree = len({p >= t for _, p, t, _ in rows}) == 1
+        (st.success if agree else st.warning)("All three models agree." if agree else "The models disagree for this patient.")
+        st.markdown("#### Test performance on the paper's own data")
+        st.dataframe(CMP.benchmark_table(C), hide_index=True, width="stretch")
+        st.caption(CMP.BENCH_NOTE)
+        with st.expander("About the models"):
+            st.markdown(CMP.ABOUT)
+
+
 if MODE == CLINICAL:
     clinical_page()
+elif MODE == COMPARE:
+    comparison_page()
 else:
     screening_page()
