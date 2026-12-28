@@ -5,7 +5,7 @@ with the base study's own preprocessing (age bins, one-hot encoding, standard sc
   - ET-KAN with the configuration selected by cross-validation (w = 0.6, tau = 0.4);
   - the base study's stacking model (Ashraf et al., 2026, Scientific Reports): random forest (300 trees)
     + Extra Trees (550 trees) + decision tree (depth 7) -> logistic regression, threshold 0.5.
-Built by build_base_paper_model.py. If base_paper_model.pkl.gz is missing, the app runs without the comparison.
+Built by build_base_paper_model.py. If base_paper_model.pkl (or .pkl.gz) is missing, the app runs without the comparison.
 """
 import os
 import gzip
@@ -16,7 +16,8 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-PATH = os.environ.get("BASE_PAPER_MODEL", "base_paper_model.pkl.gz")
+PATH = os.environ.get("BASE_PAPER_MODEL") or next(
+    (f for f in ["base_paper_model.pkl.gz", "base_paper_model.pkl"] if os.path.exists(f)), "base_paper_model.pkl")
 AVAILABLE = os.path.exists(PATH)
 PAPER = "the base study's stacking model (Ashraf et al., 2026)"
 SHORT = "Base study: stacking (Ashraf et al., 2026)"
@@ -24,7 +25,8 @@ THRESHOLD = 0.5                       # the base study's decision threshold
 
 
 def load(path=PATH):
-    with gzip.open(path, "rb") as f:
+    opener = gzip.open if path.endswith(".gz") else open
+    with opener(path, "rb") as f:
         return cloudpickle.load(f)
 
 
